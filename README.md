@@ -295,7 +295,7 @@ The SPI clock is 80 MHz. If the image shows noise or wrong colours, set `SPI_HZ`
 | Side balance (weight) | shoulder-line tilt + sideways shift | leans and pours toward the lean | stem curves toward the lean | jelly pools to one side and tips over, turns lemon |
 | Forward head | ear-above-shoulder height ÷ shoulder width shrinks; head grows relative to shoulders; 3D ear-vs-shoulder depth | pinched at the waist | head tips forward | top lobe swells and droops, turns amber; head roll tilts the face |
 | Shoulders protracted / raised | 3D shoulder span narrows; shoulders rise relative to ears | frosted and milky | folds into a bud | droplets bud off and rise above it, turns pink |
-| Sustained posture (45 s average) | — | liquid: the skin ripples and shimmers; particle: scatters like dry sand (both sink and turn murky, never dim) | — | floating and smiling → sinks, sags, goes dull, frowns |
+| Sustained posture (45 s average) | — | liquid: the skin ripples and shimmers; particle: fine same-size sand packs along the rim and sprays off it, fading as it drifts out, and keeps breaking up below 30 (both sink and turn murky, never dim) | — | floating and smiling → sinks, sags, goes dull, frowns |
 | Time at the desk (not a posture) | someone in view | a new metaball every 20 min | a new seed cluster every 20 min | a leaf sprout every 20 min (6 by 2 h), each growing with health, up to 1.5× the blob |
 
 Severities are relative to your calibration, not absolute angles; [docs/METRICS.md](docs/METRICS.md) explains each one.

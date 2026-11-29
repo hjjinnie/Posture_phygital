@@ -41,7 +41,8 @@ uniform float uGrain;      // 1 = particle (grain) surface instead of clear liqu
 uniform float uRecline;    // leaning back 0..1: taller and narrower
 uniform float uRoll;       // head tilt (radians): the top bends toward it
 uniform float uSTilt;      // shoulder-line tilt (radians): tilts the waist band and the spread base
-uniform float uWilt;       // poor health over time 0..1: liquid ripples and shimmers, particle scatters like dry sand; both murky
+uniform float uDeep;       // health below 30, down to 0 (0..1): the particle's sand keeps breaking up
+uniform float uWilt;       // poor health over time 0..1: liquid ripples and shimmers, particle sheds loose sand (rim + spray); both murky
 uniform float uRtot;      // radius of the whole form's volume (core + today's metaballs): the ink's scale
 uniform float uComp;      // lengthening that gives back the volume the forward-head pinch takes (1 = none)
 uniform vec3  uTint;       // posture tint (jello blob palette)
@@ -175,7 +176,7 @@ float map(vec3 p){
   // (contour mode only: on a reflective liquid surface this ripple reads as crumpled foil)
   d += (1.0 - uSurface)*0.2*uRunit*uHead*sin(26.0*q.x + uTime*0.12)*sin(26.0*q.y + 1.3)*sin(26.0*q.z);
   // health (wellbeing) once poor posture has lasted: the liquid's skin ripples with simplex-noise turbulence (only near
-  // the skin, where it shows); the particle turns to dry sand in its shading instead (shadeGrainVolume)
+  // the skin, where it shows); the particle sheds loose sand on the picture instead (sandGrains)
   if (uWilt > 0.001 && uGrain < 0.5) d += wiltRipple(q / uRc) * smoothstep(0.35*uRc, 0.15*uRc, abs(d));
 
   return d;
@@ -241,50 +242,40 @@ vec3 grainColour(vec3 p){
   return mix(mix(A, B, smoothstep(-0.15, 0.7, g)), C, smoothstep(0.3, 1.15, g));   // wide, overlapping blends: no colour edges
 }
 float gEdge;   // particle grains: 1 inside the view, fading to 0 near its edge (set per pixel in main)
+float gMinD;   // particle: closest the ray comes to the surface (world units), and where (set by shadeGrainVolume)
+vec3 gMinP;
+float gRim;    // particle: how much surface layer the ray crossed (about 1 face-on, 3+ grazing the rim or a fold)
+const float SHELL_W = 0.1;   // particle at poor health: half-thickness of the surface layer that carries the rim (form radii)
 vec3 shadeGrainVolume(vec3 ro, vec3 rd, float t, float tEnd){
   float R = max(uRtot, 0.05);
   float w = (0.30 + 0.10 * uFrost) * R + 0.01;                          // blur width; milkier when shoulders are tense
   // the field under-reads distance where the form is stretched or lengthened, which would smear the blur along it
   w /= 0.4 + 0.6 * (1.0 + max(uTrunk, uRecline)) * uComp;
-  // Poor health over time turns the particles from wet sand (good health: a soft glow that holds together)
-  // into dry sand. The blur widens, so the borders between parts and the outer edge go softer, and the outer layer
-  // thins out into loose grains that drift slowly outward, sparser and further out the lower health has sunk.
-  // The grains come in two layers, half a 10 s cycle apart: each layer's grains drift a short way outward over the cycle
-  // and fade in and out, so they move without ever stretching, however long the app has run. All grains are the same
-  // size (fewer, not smaller, further out), none goes past 2L (the framing leaves room: SAND_ROOM), and any that comes
-  // near the edge of the view fades out (gEdge) rather than being cut off.
+  // Poor health over time turns the particles from wet sand (good health: a soft glow that holds together) into dry
+  // sand: the blur widens, so the borders between parts and the outer edge go softer, and the outer layer thins out.
+  // The loose sand itself (a packed rim, sparse specks, spray leaving the rim) is drawn on the picture afterwards
+  // (sandGrains); here the ray only measures how much surface layer it crosses and how close it comes to the surface.
   float wb = uWilt;
   w *= 1.0 + 0.6 * wb;
-  float L = (0.10 + 0.40 * wb) * R;                                     // how far the loose grains reach
-  float ph = fract(uTime * 0.1);
-  float acc = 0.0;
+  float sw = SHELL_W * R;
+  float acc = 0.0, accS = 0.0;
   vec3 cacc = vec3(0.0);
-  for (int i = 0; i < 260; i++){
+  gMinD = 1e9; gMinP = uC;
+  for (int i = 0; i < 300; i++){
     if (t > tEnd) break;
     vec3 p = ro + rd * t;
     float d = map(p);
+    if (d < gMinD){ gMinD = d; gMinP = p; }
     float rho = 1.0 / (1.0 + exp(d / w * 2.4));                        // 1 inside, soft step across the surface
+    rho *= 1.0 - (0.55 * wb + 0.25 * uDeep) * smoothstep(-0.6 * w, 1.2 * w, d);   // the clump's outer layer thins out (more below 30)
     float ds = clamp(abs(d) * 0.5, 0.1 * w, 0.6 * R);
-    if (wb > 0.001 && d < 2.0 * L){
-      rho *= 1.0 - 0.55 * wb * smoothstep(-0.6 * w, 1.2 * w, d);      // the clump's outer layer thins out ...
-      vec3 x = (p - uC) / R;
-      vec3 dir = x / max(length(x), 1e-3);
-      float far = 1.0 - exp(-max(d, 0.0) / L);                          // 0 at the edge, 1 far out
-      float grain = 0.0;
-      for (int k = 0; k < 2; k++){
-        float phk = fract(ph + 0.5 * float(k));
-        vec3 y = x * 16.0 + float(k) * 7.31 - dir * phk * 1.6;          // a short drift outward over the cycle
-        float on = step(hash13(floor(y + 0.5) + float(k) * 3.7), mix(1.0, 0.35, far));   // fewer further out, same size
-        grain += smoothstep(0.80, 0.85, vnoise(y)) * on * (1.0 - abs(2.0 * phk - 1.0));   // fades in and out over the cycle
-      }
-      grain *= smoothstep(-0.5 * w, 0.3 * w, d) * (1.0 - smoothstep(1.2 * L, 2.0 * L, d)) * gEdge;
-      rho = max(rho, 5.0 * wb * grain);                                  // ... into loose grains drifting outward
-      if (d > -0.5 * w) ds = min(ds, 0.025 * R);                         // small steps near and outside the edge, so no grain is skipped
-    }
+    if (wb > 0.001 && abs(d) < 3.0 * sw) ds = min(ds, 0.5 * sw);        // fine steps through the surface layer
+    accS += exp(-d * d / (sw * sw)) * ds;
     acc += rho * ds;
     cacc += grainColour(p) * rho * ds;
     t += ds;
   }
+  gRim = accS / (3.5 * sw);
   vec3 c = cacc / max(acc, 1e-5);
   c = mix(c, vec3(0.80, 0.82, 0.92), 0.6*uFrost);                       // shoulder posture: paler, milkier
   c = mix(c, uTint, uTintAmt);                                          // posture tint (jello blob palette)
@@ -366,6 +357,75 @@ vec3 shadeLiquid(vec3 p, vec3 rd, vec3 n0, float tg){
   return 1.0 - exp(-col * 1.25);                                               // soft tone map: highlights glow, don't clip
 }
 
+// ---------- particle at poor health: loose sand, packed along the rim and spraying off it ----------
+// Fine particles, all the same size, come in over the last stretch of poor health (full from about 30): packed along
+// the rim and the folds between parts, sparse specks over the middle, and uneven puffs of spray leaving the rim. The
+// spray drifts straight outward at a steady pace, fades the further it goes and is gone close to the form; nothing
+// moves back in and nothing loops, so the cloud never swells and shrinks. Below 30 (uDeep) it keeps breaking up: the rim
+// thins, more spray leaves and it reaches further. Drawn on the picture (one round dot per particle, not inside the
+// volume), so particles never stretch, flicker or change size however long the app runs.
+const float SAND_N = 200.0;     // particles around the form, per layer
+const float SAND_DS = 0.032;    // radial spacing (form radii)
+const float SAND_V = 0.05;      // drift speed (form radii per second)
+const float SAND_G = 0.008;     // particle radius (form radii; never under a pixel)
+const int SAND_L = 5;           // layers
+// slow, uneven puffs of spray: a smooth random value over 6 sectors around the form and the particle's birth slot
+// (periodic in both, so it never jumps)
+float puff(float a, float n){
+  float u = a / 6.2831853 * 6.0, v = n / 8.0;
+  vec2 i = floor(vec2(u, v)), f = fract(vec2(u, v)); f = f * f * (3.0 - 2.0 * f);
+  float h00 = hash13(vec3(mod(i.x, 6.0), mod(i.y, 128.0), 5.0)), h10 = hash13(vec3(mod(i.x + 1.0, 6.0), mod(i.y, 128.0), 5.0));
+  float h01 = hash13(vec3(mod(i.x, 6.0), mod(i.y + 1.0, 128.0), 5.0)), h11 = hash13(vec3(mod(i.x + 1.0, 6.0), mod(i.y + 1.0, 128.0), 5.0));
+  return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+}
+vec4 sandGrains(vec2 uv, vec3 ww, vec3 uu, vec3 vv){
+  float R = max(uRtot, 0.05);
+  float wb = uWilt, dp = uDeep;
+  float reach = 0.15 + 0.4 * wb + 0.5 * dp;                          // how far the spray can get (form radii past the surface)
+  float dOut = gMinD / R;                                           // this pixel: how far outside the surface
+  if (wb < 0.001 || dOut > reach) return vec4(0.0);
+  vec3 cv = uC - uRo;
+  float zc = max(dot(cv, ww), 0.1);
+  float k = zc / uFocal / R;                                        // form radii per screen unit at the form's depth
+  vec2 xy = (uv - vec2(dot(cv, uu), dot(cv, vv)) * uFocal / zc) * k;   // from the form's centre, on screen
+  float x = length(xy), th = atan(xy.y, xy.x);
+  float px = 2.0 / min(uRes.x, uRes.y) * k;                         // one pixel
+  float g = max(SAND_G, 0.9 * px);
+  float vt = mod(uTime * SAND_V, SAND_DS * 1024.0);                 // wraps with the slot index: seamless
+  float rim = smoothstep(1.1, 2.6, gRim);                            // 0 face-on (the middle), 1 along the rim and folds
+  float outside = smoothstep(-0.01, 0.08, dOut);                     // past the rim: the spray
+  float ramp = smoothstep(0.4, 1.0, wb);                             // comes in over the last stretch (full from about 30)
+  float pIn = mix(mix(0.14, 0.08, dp), mix(0.95, 0.4, dp), rim);     // sparse specks over the middle, packed rim (thins below 30)
+  float a = 0.0;
+  for (int l = 0; l < SAND_L; l++){
+    float fl = float(l), off = fl * 0.37, roff = fl * SAND_DS / 4.0;
+    float ci = floor(th / 6.2831853 * SAND_N + off);
+    float ni = floor((x - vt - roff) / SAND_DS);
+    float nid = mod(ni, 1024.0);
+    vec3 key = vec3(mod(ci, SAND_N), nid, fl * 17.0 + 3.0);
+    float xg = (ni + mix(0.2, 0.8, hash13(key + 11.1))) * SAND_DS + vt + roff;   // its distance from the centre
+    float m = clamp(g / max(xg * 6.2831853 / SAND_N, 1e-4), 0.0, 0.45);          // keep the dot inside its slot
+    float ag = (ci + mix(m, 1.0 - m, hash13(key + 23.7)) - off) * 6.2831853 / SAND_N;
+    float dist = length(xy - xg * vec2(cos(ag), sin(ag)));
+    if (dist > g + px) continue;
+    float cov = 1.0 - smoothstep(g - 0.5 * px, g + 0.5 * px, dist);
+    float pOut = mix(0.9, 1.0, dp) * mix(mix(0.35, 0.7, dp), 1.0, smoothstep(0.4, 0.75, puff(ag, nid)));   // puffs of spray
+    float pr = mix(pIn, pOut, outside) * ramp * min(1.0, x);          // as many per area near the centre as further out
+    float h = hash13(key);
+    float here = smoothstep(h - 0.04, h + 0.04, pr);
+    float myReach = reach * mix(0.4, 1.0, hash13(key + 37.3));       // where this particle is gone
+    float fade = pow(1.0 - clamp(dOut / myReach, 0.0, 1.0), 2.0);     // fainter the further out
+    float b = mix(0.5, 1.0, hash13(key + 51.9)) * mix(mix(0.55, 1.0, rim), fade, outside);
+    a = max(a, cov * here * b);
+  }
+  a *= gEdge;                                                        // never at the view's edge
+  vec3 c = grainColour(gMinP);                                       // the body's colour there, as murky as the body
+  c = mix(c, vec3(0.80, 0.82, 0.92), 0.6*uFrost);
+  c = mix(c, uTint, uTintAmt);
+  c = mix(c, vec3(0.49, 0.45, 0.37), 0.55*wb);
+  return vec4(c, a);
+}
+
 void main(){
   vec2 uv = (2.0*gl_FragCoord.xy - uRes) / min(uRes.x, uRes.y);   // Posture Buddy: fit the shorter side (portrait screens)
   vec2 half_ = uRes / min(uRes.x, uRes.y);
@@ -389,6 +449,8 @@ void main(){
   if (disc > 0.0 && uGrain > 0.5){
     float sq = sqrt(disc);
     col = shadeGrainVolume(ro, rd, max(-bb - sq, 0.0), -bb + sq);
+    vec4 sg = sandGrains(uv, ww, uu, vv);                         // poor health: the loose sand
+    col += sg.rgb * sg.a * (1.0 - 0.6 * clamp(dot(col, vec3(0.3, 0.59, 0.11)), 0.0, 1.0));
   } else if (disc > 0.0){
     float sq = sqrt(disc);
     float t = max(-bb - sq, 0.0), tEnd = -bb + sq;
@@ -475,7 +537,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   // =====================================================================
   const input = shared ? shared.input : { trunk:95, stack:95, side:95, lean:0, head:95, shoulder:95, present:true,
       rTrunk:0, rLat:0, rHead:0, rProt:0, rElevL:0, rElevR:0, roll:0, stilt:0, wellbeing:0.9 };
-  const sm = shared ? shared.sm : { trunk:0, head:0, shoulder:0, tilt:0, stack:0, recline:0, prot:0, elevL:0, elevR:0, roll:0, stilt:0, wilt:0, away:0 };  // smoothed deviations (stack: dandelion only)
+  const sm = shared ? shared.sm : { trunk:0, head:0, shoulder:0, tilt:0, stack:0, recline:0, prot:0, elevL:0, elevR:0, roll:0, stilt:0, wilt:0, deep:0, away:0 };  // smoothed deviations (stack: dandelion only)
   const S = shared ? shared.S : {
     clock: WORK_START, speed: 60,
     bank: 1, bankShown: 1,           // banked volume in ball units (day 1 starts with one)
@@ -538,7 +600,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   }
 
   // ---- Motion: score → filtered → deadbanded target → eased glide (critically damped, no overshoot) ----
-  const MO_KEYS = ['trunk','stack','head','shoulder','tilt','recline','prot','elevL','elevR','roll','stilt','wilt','away'];
+  const MO_KEYS = ['trunk','stack','head','shoulder','tilt','recline','prot','elevL','elevR','roll','stilt','wilt','deep','away'];
   const mo = shared ? shared.mo : {};
   if (!shared) for (const k of MO_KEYS) mo[k] = { f:0, t:0, x:0, v:0 };       // filtered, target, shown value, velocity
   // lean direction blends smoothly through the centre, so a noisy lean near 0 cannot flip the tilt side
@@ -565,6 +627,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       case 'roll':     return clamp(input.roll, -35, 35) * D2R;
       case 'stilt':    return clamp(input.stilt, -20, 20) * D2R;
       case 'wilt':     return 1 - ss(0.25, 0.78, input.wellbeing);   // as the jello blob's wilt
+      case 'deep':     return 1 - ss(0, 0.3, input.wellbeing);       // below 30: the particle keeps breaking up
       case 'away':     return input.present ? 0 : 1;
     }
     return 0;
@@ -660,7 +723,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
   const U = {};
   for (const n of ['uRes','uRo','uTa','uC','uBalls','uN','uBound','uRunit','uRc','uExt','uTrunk','uHead','uSag',
-                   'uTilt','uBright','uLineHW','uTime','uMode','uColA','uColB','SP','uSurface','uShear','uFocal','uFrost','uGrain','uRecline','uRoll','uSTilt','uWilt','uTint','uTintAmt','uComp','uRtot']) U[n] = gl.getUniformLocation(prog, n);
+                   'uTilt','uBright','uLineHW','uTime','uMode','uColA','uColB','SP','uSurface','uShear','uFocal','uFrost','uGrain','uRecline','uRoll','uSTilt','uWilt','uDeep','uTint','uTintAmt','uComp','uRtot']) U[n] = gl.getUniformLocation(prog, n);
 
   const ballBuf = new Float32Array(31 * 4);
 
@@ -674,7 +737,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   // time adds volume. If an unusual mix of postures would still reach past it, the frame widens just enough (quickly)
   // and settles back (slowly) once the shape is inside again, so the form is never cut off.
   const SHEAR = 0.7, D2R_ = Math.PI / 180;
-  const SAND_ROOM = 0.5;   // particle at poor health: room for most of the sand grains (the rest fade at the view's edge)
+  const SAND_ROOM = 0.5;   // particle at poor health: room for the spray of loose sand (it fades out before the view's edge)
   const SLIDE = 0.9 * Math.sin(35 * D2R_) + 0.6 * Math.sin(20 * D2R_);   // crown slide at full head + shoulder tilt
   // shoulder droplets: [side (1 = screen right, 0 = middle), tension at which it starts to bud]
   const DROP_SLOTS = [[1, 0.15], [1, 0.5], [-1, 0.15], [-1, 0.5], [0, 0.12], [0, 0.45]];
@@ -901,6 +964,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     gl.uniform1f(U.uRoll, -sm.roll);
     gl.uniform1f(U.uSTilt, -sm.stilt);
     gl.uniform1f(U.uWilt, sm.wilt);
+    gl.uniform1f(U.uDeep, sm.deep);
     gl.uniform1f(U.uComp, pinchComp(sm.head, Rc, 1 + sm.trunk, 1 + sm.recline));
     // posture tint from the jello blob's palette (slump, lean back, head, side, shoulders), blended by strength, at most 30%
     const TW = [[[0.29, 0.32, 0.85], sm.trunk], [[0.35, 0.72, 0.94], sm.recline], [[0.96, 0.65, 0.25], sm.head],
