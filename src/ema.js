@@ -511,7 +511,8 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   const DAY           = 86400;
   const WEEK          = 7 * DAY;
   const WORK_START    = 5 * 3600;     // clock 0 = Monday 04:00 → 09:00
-  const R_MAX         = 0.72;         // radius of a full week (7 × 24 + 1 units)
+  const R_MAX         = 0.72;         // size unit: a full week (7 × 24 + 1 units) would fill this radius (kept from the
+                                     // week model, so the metaballs' one-day form looks as it always has)
   const R_UNIT        = R_MAX / Math.cbrt(7 * MAX_PER_DAY + 1);
   const MISSED_KEEP   = 0.75;         // missed workday → keep 75% of banked volume
   // Motion (real seconds, independent of the time-simulator speed). The shape starts moving as soon as
@@ -540,7 +541,8 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   const sm = shared ? shared.sm : { trunk:0, head:0, shoulder:0, tilt:0, stack:0, recline:0, prot:0, elevL:0, elevR:0, roll:0, stilt:0, wilt:0, deep:0, away:0 };  // smoothed deviations (stack: dandelion only)
   const S = shared ? shared.S : {
     clock: WORK_START, speed: 60,
-    bank: 1, bankShown: 1,           // banked volume in ball units (day 1 starts with one)
+    bank: 1, bankShown: 1,           // banked volume in ball units (day 1 starts with one; the metaballs keep it at one)
+    day: 1,                          // metaballs: Day 1, 2, … (one more per Simulator "Next day", as on the jello blob)
     balls: [], todayCount: 0, presentToday: 0, nextBallIn: BALL_SECONDS,
     home: 0, homeShown: 0,           // single dandelion: seeds back on the head (0 … SEEDS); good posture brings them home
   };
@@ -654,18 +656,22 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     // metaballs gather/scatter on the same eased glide (each ball a little faster or slower)
     const target = 1 - mo.stack.t;
     for (const b of S.balls){
-      if (b.banking) continue;
+      if (b.banking || b.leaving) continue;
       [b.g, b.gv] = glide(b.g, b.gv || 0, target, time / b.rate, dt);
       b.g = clamp(b.g, 0, 1);
     }
   }
   function settleMotion(){                                     // jump straight to the current scores (stills, presets)
     for (const k of MO_KEYS){ const m = mo[k]; m.f = m.t = m.x = rawDev(k); m.v = 0; sm[k] = m.x; }
-    for (const b of S.balls){ if (!b.banking){ b.g = 1 - mo.stack.t; b.gv = 0; } }
+    for (const b of S.balls){ if (!b.banking && !b.leaving){ b.g = 1 - mo.stack.t; b.gv = 0; } }
     S.homeShown = S.home;
   }
 
   function advance(dt, away = false){
+    // Metaballs: only today counts, as on the jello blob (daily scores live on the dashboard). Time never ends the day,
+    // however fast the Simulator runs: only newDay() does. So no weekdays, weekends, overnight growth, missed-day shrink
+    // or weekly reset; the dandelion keeps its week below.
+    if (META){ if (dt > 0){ tickSim(dt, away); S.clock += dt; } return; }
     while (dt > 1e-9){
       const dayIdx = Math.floor(S.clock / DAY);
       const toNext = (dayIdx + 1) * DAY - S.clock;
@@ -688,11 +694,21 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     return d * DAY + WORK_START;
   }
 
+  // Metaballs, a new day (Simulator "Next day"): as the jello blob starts its sprouts over, today's metaballs shrink
+  // away (they don't join the core) and the day starts again from one core metaball.
+  function newDay(){
+    S.day += 1;
+    for (const b of S.balls) b.leaving = true;
+    S.todayCount = 0; S.presentToday = 0; S.nextBallIn = BALL_SECONDS;
+    S.bank = S.bankShown = 1;
+  }
+
   function realTick(dt){
     motionTick(dt);
-    for (const b of S.balls) b.grow = Math.min(1, b.grow + dt / 3);
+    for (const b of S.balls) b.grow = b.leaving ? Math.max(0, b.grow - dt / 3) : Math.min(1, b.grow + dt / 3);
     for (let i = S.balls.length - 1; i >= 0; i--){
       const b = S.balls[i];
+      if (b.leaving){ if (b.grow <= 0) S.balls.splice(i, 1); continue; }   // a new day: gone, never banked
       if (!b.banking) continue;
       b.g = Math.min(1, b.g + dt / 4);
       if (b.g >= 1){ S.balls.splice(i, 1); S.bank += 1; S.bankShown += 1; }
@@ -1324,7 +1340,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
 
   // Posture Buddy: forget the eased framing, so the next frame frames the form at once (stills, presets).
   const refit = () => { fit.focal = fit.y = fit.t = null; Plant.resnap(); };
-  return { input, sm, S, mo, view, advance, realTick, settleMotion, spawnBall, drawMetaball: draw, Plant, gl, refit, nextWorkMorning, DAYS };
+  return { input, sm, S, mo, view, advance, newDay, realTick, settleMotion, spawnBall, drawMetaball: draw, Plant, gl, refit, nextWorkMorning, DAYS };
 }
 
 // ---- Posture Buddy visual ----
@@ -1397,13 +1413,19 @@ export class EmaVisual {
 
   setTarget(s) { Object.assign(this.ema.input, toEma(s)); }
 
-  // Simulator (main.js): extra desk time on top of real time, the next workday morning, and where the day stands.
+  // Simulator (main.js): extra desk time on top of real time, the next day, and where the day stands. Metaballs: a new
+  // day starts over (Day N, as on the jello blob); the dandelion keeps its week (next workday morning, weekday and time).
   advanceDesk(sec) { if (sec > 0) this.ema.advance(sec); }
-  nextDay() { const S = this.ema.S; this.ema.advance(this.ema.nextWorkMorning(S.clock) - S.clock, true); }
+  nextDay() {
+    if (this.view.surface < 2) return this.ema.newDay();
+    const S = this.ema.S; this.ema.advance(this.ema.nextWorkMorning(S.clock) - S.clock, true);
+  }
   deskInfo() {
     const S = this.ema.S, t = S.clock % 86400 + 4 * 3600;   // clock 0 = Monday 04:00
     const day = this.ema.DAYS[Math.floor(S.clock / 86400) % 7];
     const hh = Math.floor(t / 3600) % 24, mm = Math.floor(t % 3600 / 60);
+    if (this.view.surface < 2)
+      return { todaySec: S.presentToday, when: `Day ${S.day}`, detail: `${S.todayCount} metaball${S.todayCount === 1 ? "" : "s"} today` };
     return { todaySec: S.presentToday, when: `${day} ${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`,
              detail: this.view.surface === 2 ? `seeds home ${S.home.toFixed(1)} / 48`
                : `${S.todayCount} metaball${S.todayCount === 1 ? "" : "s"} today · core from earlier days ${Math.round(S.bank)} metaball${Math.round(S.bank) === 1 ? "" : "s"}` };

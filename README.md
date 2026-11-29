@@ -14,7 +14,8 @@ Each grid shows the same six states: upright, slumped, forward head, leaning rig
 
 The EMA (Embodied Mindful Aesthetics) visuals are by Jihoon Park, from
 [jihoonpark-mde/ema-visualization](https://github.com/jihoonpark-mde/ema-visualization) (private), ported into
-`src/ema.js` with their rendering, motion and desk-time model unchanged. Each comes in two styles: liquid or particle
+`src/ema.js` with their rendering, motion and desk-time model unchanged, except that the metaballs now start over each
+day, like the jello blob (daily scores live on the dashboard). Each comes in two styles: liquid or particle
 metaball, and single or branching dandelion. Their desk-time model adds a metaball (or seed cluster) for every 20 minutes
 at the desk; in this app the camera frames the form as it is now, so it fills the screen from the first minute.
 
@@ -296,7 +297,7 @@ The SPI clock is 80 MHz. If the image shows noise or wrong colours, set `SPI_HZ`
 | Forward head | ear-above-shoulder height ÷ shoulder width shrinks; head grows relative to shoulders; 3D ear-vs-shoulder depth | pinched at the waist | head tips forward | top lobe swells and droops, turns amber; head roll tilts the face |
 | Shoulders protracted / raised | 3D shoulder span narrows; shoulders rise relative to ears | frosted and milky | folds into a bud | droplets bud off and rise above it, turns pink |
 | Sustained posture (45 s average) | — | liquid: the skin ripples and shimmers; particle: fine same-size sand packs along the rim and sprays off it, fading as it drifts out, and keeps breaking up below 30 (both sink and turn murky, never dim) | — | floating and smiling → sinks, sags, goes dull, frowns |
-| Time at the desk (not a posture) | someone in view | a new metaball every 20 min | a new seed cluster every 20 min | a leaf sprout every 20 min (6 by 2 h), each growing with health, up to 1.5× the blob |
+| Time at the desk (not a posture) | someone in view | a new metaball every 20 min (up to 24); starts over each day, like the blob | a new seed cluster every 20 min | a leaf sprout every 20 min (6 by 2 h), each growing with health, up to 1.5× the blob |
 
 Severities are relative to your calibration, not absolute angles; [docs/METRICS.md](docs/METRICS.md) explains each one.
 Thresholds are in `TOLERANCE` in `src/posture.js`.
