@@ -14,10 +14,11 @@ Each grid shows the same six states: upright, slumped, forward head, leaning rig
 
 The EMA (Embodied Mindful Aesthetics) visuals are by Jihoon Park, from
 [jihoonpark-mde/ema-visualization](https://github.com/jihoonpark-mde/ema-visualization) (private), ported into
-`src/ema.js` with their rendering, motion and desk-time model unchanged, except that the metaballs now start over each
-day, like the jello blob (daily scores live on the dashboard). Each comes in two styles: liquid or particle
-metaball, and the dandelion. Their desk-time model adds a metaball (or seed cluster) for every 20 minutes
-at the desk; in this app the camera frames the form as it is now, so it fills the screen from the first minute.
+`src/ema.js` with their rendering and motion largely as written. Two changes: every visual tracks only the current
+day, like the jello blob (daily scores live on the dashboard), and the dandelion was redrawn. There are two metaball
+styles, liquid and particle, and the dandelion. The metaballs add one metaball for every 20 minutes at the desk; the
+dandelion starts each day with its 180 seeds scattered in the air and brings one home about every 2.7 minutes (all by
+8 h). In this app the camera frames the form as it is now, so it fills the screen from the first minute.
 
 ## Run
 
@@ -291,13 +292,13 @@ The SPI clock is 80 MHz. If the image shows noise or wrong colours, set `SPI_HZ`
 
 | posture dimension | frontal-camera signal | EMA liquid metaball | EMA dandelion | jello blob |
 |---|---|---|---|---|
-| Trunk slump / recline (spine ⟂ thighs) | shoulders sink + get nearer the camera | flows down into a puddle | stem hooks over, head hangs | curls into a bean and turns indigo / arches back and turns sky blue |
-| Ear–shoulder–hip stack | hips aren't visible, so inferred from head + trunk | metaballs scatter | seeds drift away | (combined) |
-| Side balance (weight) | shoulder-line tilt + sideways shift | leans and pours toward the lean | stem curves toward the lean | jelly pools to one side and tips over, turns lemon |
-| Forward head | ear-above-shoulder height ÷ shoulder width shrinks; head grows relative to shoulders; 3D ear-vs-shoulder depth | pinched at the waist | head tips forward | top lobe swells and droops, turns amber; head roll tilts the face |
-| Shoulders protracted / raised | 3D shoulder span narrows; shoulders rise relative to ears | frosted and milky | folds into a bud | droplets bud off and rise above it, turns pink |
-| Sustained posture (45 s average) | — | liquid: the skin ripples and shimmers; particle: fine same-size sand packs along the rim and sprays off it, fading as it drifts out, and keeps breaking up below 30 (both sink and turn murky, never dim) | — | floating and smiling → sinks, sags, goes dull, frowns |
-| Time at the desk (not a posture) | someone in view | a new metaball every 20 min (up to 24); starts over each day, like the blob | a new seed cluster every 20 min | a leaf sprout every 20 min (6 by 2 h), each growing with health, up to 1.5× the blob |
+| Trunk slump / recline (spine ⟂ thighs) | shoulders sink + get nearer the camera | flows down into a puddle | stem bows toward you from low down / bends away | curls into a bean and turns indigo / arches back and turns sky blue |
+| Ear–shoulder–hip stack | hips aren't visible, so inferred from head + trunk | metaballs scatter | (combined: the bow and the nod) | (combined) |
+| Side balance (weight) | shoulder-line tilt + sideways shift | leans and pours toward the lean | wind pushes the stem toward the lean; the floating seeds drift with it | jelly pools to one side and tips over, turns lemon |
+| Forward head | ear-above-shoulder height ÷ shoulder width shrinks; head grows relative to shoulders; 3D ear-vs-shoulder depth | pinched at the waist | top of the stem curves and the head tips toward you | top lobe swells and droops, turns amber; head roll tilts the face |
+| Shoulders protracted / raised | 3D shoulder span narrows; shoulders rise relative to ears | frosted and milky | rolled forward: seeds bundle up; raised: seeds lift off and hover, as if about to fly away | droplets bud off and rise above it, turns pink |
+| Sustained posture (45 s average) | — | liquid: the skin ripples and shimmers; particle: fine same-size sand packs along the rim and sprays off it, fading as it drifts out, and keeps breaking up below 30 (both sink and turn murky, never dim) | stem bends a little, green turns olive, seeds dull beige (never dims) | floating and smiling → sinks, sags, goes dull, frowns |
+| Time at the desk (not a posture) | someone in view | a new metaball every 20 min (up to 24); starts over each day, like the blob | a seed flies home about every 2.7 min (180 by 8 h); starts over each day | a leaf sprout every 20 min (6 by 2 h), each growing with health, up to 1.5× the blob |
 
 Severities are relative to your calibration, not absolute angles; [docs/METRICS.md](docs/METRICS.md) explains each one.
 Thresholds are in `TOLERANCE` in `src/posture.js`.
