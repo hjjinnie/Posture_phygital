@@ -41,7 +41,7 @@ uniform float uGrain;      // 1 = particle (grain) surface instead of clear liqu
 uniform float uRecline;    // leaning back 0..1: taller and narrower
 uniform float uRoll;       // head tilt (radians): the top bends toward it
 uniform float uSTilt;      // shoulder-line tilt (radians): tilts the waist band and the spread base
-uniform float uWilt;       // poor health over time 0..1: lumpy, dull, murky
+uniform float uWilt;       // poor health over time 0..1: liquid ripples and shimmers, particle scatters like dry sand; both murky
 uniform float uRtot;      // radius of the whole form's volume (core + today's metaballs): the ink's scale
 uniform float uComp;      // lengthening that gives back the volume the forward-head pinch takes (1 = none)
 uniform vec3  uTint;       // posture tint (jello blob palette)
@@ -57,6 +57,78 @@ float sdEllipsoid(vec3 p, vec3 r){
   float k0 = length(p / r);
   float k1 = length(p / (r * r));
   return k0 * (k0 - 1.0) / k1;
+}
+
+// 3D simplex noise (Ashima Arts / Stefan Gustavson, "webgl-noise", MIT licence)
+vec3 mod289(vec3 x){ return x - floor(x * (1.0 / 289.0)) * 289.0; }
+vec4 mod289(vec4 x){ return x - floor(x * (1.0 / 289.0)) * 289.0; }
+vec4 permute(vec4 x){ return mod289(((x * 34.0) + 1.0) * x); }
+vec4 taylorInvSqrt(vec4 r){ return 1.79284291400159 - 0.85373472095314 * r; }
+float snoise(vec3 v){
+  const vec2 C = vec2(1.0/6.0, 1.0/3.0);
+  const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+  vec3 i  = floor(v + dot(v, C.yyy));
+  vec3 x0 = v - i + dot(i, C.xxx);
+  vec3 g  = step(x0.yzx, x0.xyz);
+  vec3 l  = 1.0 - g;
+  vec3 i1 = min(g.xyz, l.zxy);
+  vec3 i2 = max(g.xyz, l.zxy);
+  vec3 x1 = x0 - i1 + C.xxx;
+  vec3 x2 = x0 - i2 + C.yyy;
+  vec3 x3 = x0 - D.yyy;
+  i = mod289(i);
+  vec4 p = permute(permute(permute(i.z + vec4(0.0, i1.z, i2.z, 1.0)) + i.y + vec4(0.0, i1.y, i2.y, 1.0)) + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+  float n_ = 0.142857142857;
+  vec3 ns = n_ * D.wyz - D.xzx;
+  vec4 j  = p - 49.0 * floor(p * ns.z * ns.z);
+  vec4 x_ = floor(j * ns.z);
+  vec4 y_ = floor(j - 7.0 * x_);
+  vec4 x  = x_ * ns.x + ns.yyyy;
+  vec4 y  = y_ * ns.x + ns.yyyy;
+  vec4 h  = 1.0 - abs(x) - abs(y);
+  vec4 b0 = vec4(x.xy, y.xy);
+  vec4 b1 = vec4(x.zw, y.zw);
+  vec4 s0 = floor(b0) * 2.0 + 1.0;
+  vec4 s1 = floor(b1) * 2.0 + 1.0;
+  vec4 sh = -step(h, vec4(0.0));
+  vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
+  vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
+  vec3 p0 = vec3(a0.xy, h.x);
+  vec3 p1 = vec3(a0.zw, h.y);
+  vec3 p2 = vec3(a1.xy, h.z);
+  vec3 p3 = vec3(a1.zw, h.w);
+  vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
+  p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+  vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
+  m = m * m;
+  return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
+}
+// Poor health over time (liquid) ripples the skin with slowly drifting simplex-noise turbulence, in two layers:
+//  - the skin itself (wiltRipple, in map): a smooth, low-frequency ripple, so the outline wobbles;
+//  - its shading (wiltNormal, in shadeLiquid): finer noise that only bends the reflections and highlights, so the
+//    surface shimmers. (Fine noise in the shape itself breaks up into speckles: too small to hit cleanly.)
+// The lower health has sunk (uWilt 0..1), the stronger both get and the more fine layers join in. x is in core radii.
+float wiltRipple(vec3 x){
+  float w = uWilt, t = uTime;
+  float n = 0.75 * snoise(x * 1.9 + vec3(0.0, t * 0.18, t * 0.12)) + 0.25 * snoise(x * 3.7 + vec3(t * 0.22, 3.1, -t * 0.16));
+  return uRc * (0.02 + 0.04 * w) * w * n;
+}
+vec3 wiltNormal(vec3 p, vec3 n){
+  float w = uWilt, t = uTime;
+  vec3 x = (p - uC) / uRc;
+  const float e = 0.03;
+  vec3 g = vec3(0.0);
+  for (int k = 0; k < 2; k++){
+    float f = (k == 0) ? 6.0 : 13.0;
+    float a = (k == 0) ? 1.0 : 0.6 * smoothstep(0.45, 1.0, w);
+    vec3 o = (k == 0) ? vec3(t * 0.30, -t * 0.22, 1.7) : vec3(-t * 0.40, t * 0.35, 5.3);
+    vec3 y = x * f + o;
+    g += a / f * vec3(snoise(y + vec3(e, 0.0, 0.0)) - snoise(y - vec3(e, 0.0, 0.0)),
+                      snoise(y + vec3(0.0, e, 0.0)) - snoise(y - vec3(0.0, e, 0.0)),
+                      snoise(y + vec3(0.0, 0.0, e)) - snoise(y - vec3(0.0, 0.0, e))) / (2.0 * e);
+  }
+  g -= n * dot(g, n);                                   // tilt the normal along the surface only
+  return normalize(n - (0.9 * w) * g);
 }
 
 float map(vec3 p){
@@ -102,8 +174,9 @@ float map(vec3 p){
   // looser skin when surface tension drops
   // (contour mode only: on a reflective liquid surface this ripple reads as crumpled foil)
   d += (1.0 - uSurface)*0.2*uRunit*uHead*sin(26.0*q.x + uTime*0.12)*sin(26.0*q.y + 1.3)*sin(26.0*q.z);
-  // health (wellbeing): a slow, lumpy ripple once poor posture has lasted
-  d += uWilt*0.035*uRc*sin(7.0*q.x/uRc + uTime*0.10)*sin(6.0*q.y/uRc + 1.3)*sin(7.0*q.z/uRc - uTime*0.08);
+  // health (wellbeing) once poor posture has lasted: the liquid's skin ripples with simplex-noise turbulence (only near
+  // the skin, where it shows); the particle turns to dry sand in its shading instead (shadeGrainVolume)
+  if (uWilt > 0.001 && uGrain < 0.5) d += wiltRipple(q / uRc) * smoothstep(0.35*uRc, 0.15*uRc, abs(d));
 
   return d;
 }
@@ -172,14 +245,31 @@ vec3 shadeGrainVolume(vec3 ro, vec3 rd, float t, float tEnd){
   float w = (0.30 + 0.10 * uFrost) * R + 0.01;                          // blur width; milkier when shoulders are tense
   // the field under-reads distance where the form is stretched or lengthened, which would smear the blur along it
   w /= 0.4 + 0.6 * (1.0 + max(uTrunk, uRecline)) * uComp;
+  // Poor health over time turns the particles from wet sand (good health: a soft glow that holds together)
+  // into dry sand. The blur widens, so the borders between parts and the outer edge go softer, and the outer layer
+  // thins out into loose grains that drift slowly outward, sparser and further out the lower health has sunk.
+  float wb = uWilt;
+  w *= 1.0 + 0.6 * wb;
+  float L = (0.10 + 0.45 * wb) * R;                                     // how far the loose grains reach
   float acc = 0.0;
   vec3 cacc = vec3(0.0);
-  for (int i = 0; i < 96; i++){
+  for (int i = 0; i < 260; i++){
     if (t > tEnd) break;
     vec3 p = ro + rd * t;
     float d = map(p);
     float rho = 1.0 / (1.0 + exp(d / w * 2.4));                        // 1 inside, soft step across the surface
     float ds = clamp(abs(d) * 0.5, 0.1 * w, 0.6 * R);
+    if (wb > 0.001 && d < 3.0 * L){
+      rho *= 1.0 - 0.55 * wb * smoothstep(-0.6 * w, 1.2 * w, d);      // the clump's outer layer thins out ...
+      vec3 x = (p - uC) / R;
+      vec3 dir = x / max(length(x), 1e-3);
+      float gn = vnoise(x * 16.0 - dir * uTime * 0.5);
+      float far = 1.0 - exp(-max(d, 0.0) / L);                          // 0 at the edge, 1 far out
+      float th = mix(0.78, 0.93, far);                                   // further out: fewer grains, each still crisp
+      float grain = smoothstep(th, th + 0.05, gn) * smoothstep(-0.5 * w, 0.3 * w, d) * (1.0 - smoothstep(2.0 * L, 3.0 * L, d));
+      rho = max(rho, 5.0 * wb * grain);                                  // ... into loose grains drifting outward
+      if (d > -0.5 * w) ds = min(ds, 0.025 * R);                         // small steps near and outside the edge, so no grain is skipped
+    }
     acc += rho * ds;
     cacc += grainColour(p) * rho * ds;
     t += ds;
@@ -189,7 +279,7 @@ vec3 shadeGrainVolume(vec3 ro, vec3 rd, float t, float tEnd){
   c = mix(c, uTint, uTintAmt);                                          // posture tint (jello blob palette)
   c = mix(c, vec3(0.49, 0.45, 0.37), 0.55*uWilt);                       // poor health: murky olive
   float B = 1.0 - exp(-acc * 1.5 / R);
-  return c * B * 1.2 * (1.0 - 0.3*uWilt);
+  return c * B * 1.2;   // poor health doesn't dim it: dimming means nobody in view
 }
 
 // ---------- liquid surface: clear water with a drop of ink diffusing inside ----------
@@ -209,15 +299,17 @@ vec3 inkColour(float h){
   c = mix(c, vec3(1.00, 0.12, 0.06), smoothstep(0.65, 1.00, h));
   return c;
 }
-vec3 shadeLiquid(vec3 p, vec3 rd, vec3 n, float tg){
+vec3 shadeLiquid(vec3 p, vec3 rd, vec3 n0, float tg){
   const float IOR = 1.33;                       // water
+  vec3 n = n0;
+  if (uWilt > 0.001) n = wiltNormal(p, n0);     // poor health: shimmering ripples in the reflections and highlights
   float cosi = max(dot(-rd, n), 0.0);
   float fres = 0.02 + 0.98 * pow(1.0 - cosi, 5.0);
 
   // find where the ray leaves the liquid. Straight through (no bending), so the amount of liquid crossed falls off
   // smoothly toward the outline, like looking through a drop of tinted water
   vec3 ri = rd;
-  vec3 q = p - n * 0.006;
+  vec3 q = p - n0 * 0.006;
   float t = 0.0;
   for (int i = 0; i < 48; i++){
     float d = -map(q + ri * t);
@@ -259,7 +351,7 @@ vec3 shadeLiquid(vec3 p, vec3 rd, vec3 n, float tg){
   col += vec3(1.0) * pow(max(dot(reflect(rd, n), key), 0.0), mix(160.0, 14.0, uFrost)) * mix(0.9, 0.25, uFrost);
 
   float lum = dot(col, vec3(0.299, 0.587, 0.114));
-  col = mix(col, vec3(0.49, 0.45, 0.37) * lum * 1.8, 0.4*uWilt) * (1.0 - 0.25*uWilt);   // poor health: murky, dimmer
+  col = mix(col, vec3(0.49, 0.45, 0.37) * lum * 1.8, 0.4*uWilt);   // poor health: murky (not dimmer: dimming means nobody in view)
   return 1.0 - exp(-col * 1.25);                                               // soft tone map: highlights glow, don't clip
 }
 
@@ -326,7 +418,7 @@ void main(){
 
 
   // liquid: a soft cyan glow just outside the outline, so the drop's edge diffuses into the dark like ink in water
-  if (uGrain < 0.5 && uSurface > 0.5 && uSurface < 1.5 && tFirst > 1e8 && minD < 1e8) col += vec3(0.1, 0.75, 1.0) * 0.22 * exp(-max(minD, 0.0) / (0.05 * max(uRtot, 0.05) + 0.01)) * (1.0 - 0.5*uWilt);
+  if (uGrain < 0.5 && uSurface > 0.5 && uSurface < 1.5 && tFirst > 1e8 && minD < 1e8) col += vec3(0.1, 0.75, 1.0) * 0.22 * exp(-max(minD, 0.0) / (0.05 * max(uRtot, 0.05) + 0.01));   // (doesn't fade with poor health)
   col *= uBright;
   gl_FragColor = vec4(min(col, 1.0), 1.0);
 }`;
