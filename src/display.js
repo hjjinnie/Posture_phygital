@@ -310,8 +310,9 @@ const BLE = {
   config: "8f6a0003-5c1e-4f0a-9b8e-7f2a3c4d5e60",   // 4 bytes, write
   status: "8f6a0004-5c1e-4f0a-9b8e-7f2a3c4d5e60",   // 6 bytes, notify: fps, width, height, screens
 };
-// The settings message carries indexes into these; pi/live.js has the same lists.
-export const BLE_VISUALS = ["ema-liquid", "ema-contour", "ema-dandelion", "ema-branching", "blob"];
+// The settings message carries indexes into these; pi/live.js has the same lists. Never reorder, only append:
+// index 1 ("ema-contour") is retired and kept only as a placeholder so the other indexes stay the same.
+export const BLE_VISUALS = ["ema-liquid", "ema-contour", "ema-dandelion", "ema-branching", "blob", "ema-grain"];
 export const BLE_FLIPS = ["none", "v", "h", "both"];
 const MILLI = ["trunk", "lateral", "head", "protraction", "elevL", "elevR", "wellbeing", "confidence"];   // x1000
 const CENTI = ["headRoll", "shoulderTilt"];   // degrees x100

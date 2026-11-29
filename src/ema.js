@@ -12,7 +12,7 @@ const VS = `attribute vec2 aPos;
 void main(){ gl_Position = vec4(aPos, 0.0, 1.0); }`;
 
 const FS = `precision highp float;
-#define MAXN 25
+#define MAXN 31
 uniform vec2  uRes;
 uniform vec3  uRo;
 uniform vec3  uTa;
@@ -37,6 +37,15 @@ uniform float uSurface;    // 0 = contour lines, 1 = liquid
 uniform float uShear;      // how strongly the form leans/pours with side balance
 uniform float uFocal;      // camera focal length (1.9 = full-week framing; higher = closer)
 uniform float uFrost;      // liquid mode: shoulder posture deviation → frosted, milky liquid
+uniform float uGrain;      // 1 = particle (grain) surface instead of clear liquid; same geometry
+uniform float uRecline;    // leaning back 0..1: taller and narrower
+uniform float uRoll;       // head tilt (radians): the top bends toward it
+uniform float uSTilt;      // shoulder-line tilt (radians): tilts the waist band and the spread base
+uniform float uWilt;       // poor health over time 0..1: lumpy, dull, murky
+uniform float uRtot;      // radius of the whole form's volume (core + today's metaballs): the ink's scale
+uniform float uComp;      // lengthening that gives back the volume the forward-head pinch takes (1 = none)
+uniform vec3  uTint;       // posture tint (jello blob palette)
+uniform float uTintAmt;
 
 uniform float SP;          // contour spacing (world units)
 
@@ -59,46 +68,44 @@ float map(vec3 p){
   // liquid mode: the mass pours toward the leaning side (a shear, so even a sphere visibly leans)
   float shk = uShear * tan(uTilt);
   q.x -= shk * q.y;
-  // trunk slump: sag + spread at the base
-  q.y /= uSag;
-  float spread = 1.0 + uTrunk*0.8*smoothstep(0.35*uRc, -0.6*uRc, q.y);
-  q.xz /= spread;
-  // forward head: pinched waist, squeezed up and down
-  float band  = 0.5*uRc + 0.06;
-  float waist = 1.0 - 0.5*uHead*exp(-(q.y*q.y)/(band*band));
+  // head tilt (and a little of the shoulder tilt): the top of the form bends toward it, the base stays put
+  float hb = smoothstep(-0.3*uRc, 1.2*uRc, q.y);
+  q.x += (sin(uRoll)*0.9 + sin(uSTilt)*0.6)*uRc*hb*hb;   // the crown slides sideways, so even a round form shows it
+  // trunk: both directions stretch the form taller and narrower around its centre, which stays put;
+  // slumping (+) stretches it upward, leaning back (-) stretches it downward
+  // today's metaballs and the shoulder droplets float around the body in this space: they lean and slide with it,
+  // but the stretch and pinch below shape the body only, so they never get smeared or flung out of frame
+  vec3 qo = q;
+  float stU = 1.0 + 1.0*uTrunk, stD = 1.0 + 1.0*uRecline;
+  // forward head: a pinch around the middle of the form (an hourglass); the top and bottom stay round and the form
+  // keeps blending. It sits at the middle of the stretched form, so with trunk (ear-shoulder-hip) the two merge into
+  // one long hourglass.
+  float yMid  = 0.5*uRc*(stU - stD);
+  float band  = (0.3*uRc + 0.03) * 0.5*(stU + stD);
+  float qyP   = q.y - yMid + 0.8*uSTilt*q.x;   // shoulder-line tilt: tilts the pinch
+  float waist = 1.0 - 0.6*uHead*exp(-(qyP*qyP)/(band*band));
+  q.y /= (q.y > 0.0) ? stU : stD;
+  float nar = inversesqrt(0.5*(stU + stD));   // narrower by just enough to keep the volume the same
+  q.xz /= nar;
   q.xz /= waist;
-  q.y  /= (1.0 + 0.18*uHead);
-  // melting: part of the body's volume flows down into the puddle, so the body shrinks as the puddle grows
-  float pm = smoothstep(0.35, 0.95, uTrunk);
-  float keep = 1.0 - 0.35*pm;
-  q /= keep;
+  q.y /= uComp;   // the pinched form grows a little taller (not wider), by just enough to keep its volume
 
-  float k = uRunit * mix(1.8, 0.5, uHead);
-  float d = length(q) - uBalls[0].w;
+  float k = uRunit * 1.8;
+  float d = (length(q) - uBalls[0].w) * waist * nar;   // the body (banked core); its narrowest scale keeps the march safe
   for (int i = 1; i < MAXN; i++){
     if (i >= uN) break;
     vec4 b = uBalls[i];
     if (b.w < 0.0005) continue;
-    d = smin(d, length(q - b.xyz) - b.w, k);
+    d = smin(d, length(qo - b.xyz) - b.w, min(k, 3.0*b.w));   // blend width follows the part's size: no sudden swelling
   }
-  d *= uSag * waist * keep * 0.9 / sqrt(1.0 + shk*shk);
+  d *= 0.9 / sqrt(1.0 + shk*shk);
   // looser skin when surface tension drops
   // (contour mode only: on a reflective liquid surface this ripple reads as crumpled foil)
   d += (1.0 - uSurface)*0.2*uRunit*uHead*sin(26.0*q.x + uTime*0.12)*sin(26.0*q.y + 1.3)*sin(26.0*q.z);
+  // health (wellbeing): a slow, lumpy ripple once poor posture has lasted
+  d += uWilt*0.035*uRc*sin(7.0*q.x/uRc + uTime*0.10)*sin(6.0*q.y/uRc + 1.3)*sin(7.0*q.z/uRc - uTime*0.08);
 
-  // the melted volume: a rounded liquid lens on the floor, blended into the body as one surface
-  if (pm > 0.001){
-    float R = max(uRc, 0.12);
-    // uneven, slowly creeping outline instead of a perfect disc
-    float ang = atan(p.z, p.x);
-    float wob = 1.0 + 0.07*sin(3.0*ang + uTime*0.15) + 0.04*sin(5.0*ang - uTime*0.1 + 1.7);
-    float pr = R * (0.6 + 1.5*pm) * wob;
-    float ph = R * 0.5 * pm + 0.02;
-    // centre sits below the floor, so the visible cap meets the floor at a shallow angle (thin edge, no rim)
-    d = smin(d, sdEllipsoid(p - vec3(0.0, -0.55*ph, 0.0), vec3(pr, ph, pr)), 1.4*R*pm);
-  }
-  // liquid rests on the floor
-  return max(d, -p.y);
+  return d;
 }
 
 vec3 calcNormal(vec3 p){
@@ -134,52 +141,125 @@ vec3 thinFilm(float cosi, float film){
   return 0.5 + 0.5 * cos(6.28318 * (d + vec3(0.0, 0.33, 0.67)));
 }
 
+// value noise (used by both metaball surfaces)
+float hash13(vec3 p){
+  p = fract(p * 0.1031);
+  p += dot(p, p.zyx + 31.32);
+  return fract((p.x + p.y) * p.z);
+}
+float vnoise(vec3 p){
+  vec3 i = floor(p), f = fract(p);
+  f = f*f*(3.0 - 2.0*f);
+  return mix(mix(mix(hash13(i), hash13(i + vec3(1,0,0)), f.x), mix(hash13(i + vec3(0,1,0)), hash13(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash13(i + vec3(0,0,1)), hash13(i + vec3(1,0,1)), f.x), mix(hash13(i + vec3(0,1,1)), hash13(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+// ---------- particle surface: an airy, blurred gradient orb ----------
+// No hard outline and no grain: the ray gathers a soft density that is full inside the form and fades smoothly across
+// its boundary (a soft step of the distance to the surface), so the form looks out of focus and parts that are close
+// together melt into one glow. The colour is a soft blue-pink-orange gradient across the form, drifting slowly.
+vec3 grainColour(vec3 p){
+  float R = max(uRtot, 0.05);
+  vec3 q = (p - uC) / R;
+  float g = 0.5 + 0.38*dot(q, normalize(vec3(0.75, -0.55, 0.1)))
+          + 0.35 * (vnoise(q * 1.1 + vec3(0.0, uTime * 0.05, uTime * 0.03)) - 0.5)
+          + 0.12 * sin(uTime*0.06 + 1.7*q.x - 1.3*q.y);
+  g = clamp(g, 0.0, 1.0);
+  vec3 A = vec3(0.16, 0.30, 1.00), B = vec3(1.00, 0.36, 0.62), C = vec3(1.00, 0.62, 0.18);
+  return mix(mix(A, B, smoothstep(-0.15, 0.7, g)), C, smoothstep(0.3, 1.15, g));   // wide, overlapping blends: no colour edges
+}
+vec3 shadeGrainVolume(vec3 ro, vec3 rd, float t, float tEnd){
+  float R = max(uRtot, 0.05);
+  float w = (0.30 + 0.10 * uFrost) * R + 0.01;                          // blur width; milkier when shoulders are tense
+  // the field under-reads distance where the form is stretched or lengthened, which would smear the blur along it
+  w /= 0.4 + 0.6 * (1.0 + max(uTrunk, uRecline)) * uComp;
+  float acc = 0.0;
+  vec3 cacc = vec3(0.0);
+  for (int i = 0; i < 96; i++){
+    if (t > tEnd) break;
+    vec3 p = ro + rd * t;
+    float d = map(p);
+    float rho = 1.0 / (1.0 + exp(d / w * 2.4));                        // 1 inside, soft step across the surface
+    float ds = clamp(abs(d) * 0.5, 0.1 * w, 0.6 * R);
+    acc += rho * ds;
+    cacc += grainColour(p) * rho * ds;
+    t += ds;
+  }
+  vec3 c = cacc / max(acc, 1e-5);
+  c = mix(c, vec3(0.80, 0.82, 0.92), 0.6*uFrost);                       // shoulder posture: paler, milkier
+  c = mix(c, uTint, uTintAmt);                                          // posture tint (jello blob palette)
+  c = mix(c, vec3(0.49, 0.45, 0.37), 0.55*uWilt);                       // poor health: murky olive
+  float B = 1.0 - exp(-acc * 1.5 / R);
+  return c * B * 1.2 * (1.0 - 0.3*uWilt);
+}
+
+// ---------- liquid surface: clear water with a drop of ink diffusing inside ----------
+// The skin is almost invisible (a faint reflection and a thin bright rim, like the edge of a water drop); the colour
+// lives inside: soft clouds of ink, cyan at the thin edges through violet and magenta to a warm red core where the
+// form is thickest, drifting slowly as if the drop were still spreading through the water.
+float inkField(vec3 x){
+  vec3 q = (x - uC) / max(uRtot, 0.05) * 1.3;                       // pattern scales with the form
+  q += 0.55 * sin(q.yzx * 1.7 + uTime * vec3(0.11, 0.07, 0.09));   // slow swirling (domain warp)
+  q.y -= uTime * 0.04;                                              // and a gentle drift, like ink still spreading
+  return 0.6 * vnoise(q) + 0.3 * vnoise(q * 2.1 + 3.7) + 0.1 * vnoise(q * 4.3 - 1.9);
+}
+vec3 inkColour(float h){
+  // cyan edge -> blue-violet -> magenta -> red core (the reference's palette)
+  vec3 c = mix(vec3(0.05, 0.85, 1.00), vec3(0.35, 0.22, 1.00), smoothstep(0.0, 0.40, h));
+  c = mix(c, vec3(1.00, 0.18, 0.80), smoothstep(0.35, 0.70, h));
+  c = mix(c, vec3(1.00, 0.12, 0.06), smoothstep(0.65, 1.00, h));
+  return c;
+}
 vec3 shadeLiquid(vec3 p, vec3 rd, vec3 n, float tg){
   const float IOR = 1.33;                       // water
   float cosi = max(dot(-rd, n), 0.0);
   float fres = 0.02 + 0.98 * pow(1.0 - cosi, 5.0);
-  vec3 refl = env(reflect(rd, n));
 
-  // refract in, march through the liquid to where the ray leaves, refract out
-  vec3 ri = refract(rd, n, 1.0 / IOR);
+  // find where the ray leaves the liquid. Straight through (no bending), so the amount of liquid crossed falls off
+  // smoothly toward the outline, like looking through a drop of tinted water
+  vec3 ri = rd;
   vec3 q = p - n * 0.006;
   float t = 0.0;
-  for (int i = 0; i < 56; i++){
+  for (int i = 0; i < 48; i++){
     float d = -map(q + ri * t);
     if (d < 0.0012) break;
     t += max(d * 0.7, 0.004);
     if (t > 4.0) break;
   }
-  vec3 pe = q + ri * t;
-  vec3 ne = calcNormal(pe);
-  vec3 ro2 = refract(ri, -ne, IOR);
-  if (dot(ro2, ro2) < 1e-4) ro2 = reflect(ri, -ne);   // total internal reflection
-  vec3 tint = ink(tg);
-  // Clear liquid: mostly what is behind it (black background, floor rings) bent by refraction,
-  // plus a little of the room light. Thickness tints it slightly (stronger in Solid/Gradient colour).
-  vec3 trans = env(ro2) * 0.32 * exp(-(1.0 - tint) * t * 0.8);
 
-  // iridescence: a slowly drifting film thickness tints the reflections
-  float film = 1.1 + 0.35*sin(3.1*p.x + uTime*0.25)*sin(2.7*p.y - uTime*0.18) + 0.25*sin(4.3*p.z + 1.3);
-  vec3 iri = thinFilm(cosi, film);
-  float iriAmt = 0.8 * (1.0 - 0.75*uFrost);
-  refl *= mix(vec3(1.0), iri * 1.7, iriAmt);
+  // ink: how much liquid the ray crosses sets the colour (thin edges cyan, through violet and magenta, to a warm red
+  // core where the form is thickest) and how strongly it shows (thin edges stay see-through); slowly drifting clouds
+  // of ink inside break the gradient up, like a drop still spreading through water.
+  float R = max(uRtot, 0.05);
+  float thick = clamp(t / (1.9 * R), 0.0, 1.0);
+  const int NS = 12;
+  float ds = t / float(NS), acc = 0.0, fsum = 0.0, wsum = 0.0;
+  vec3 swirl = vec3(0.0);
+  for (int i = 0; i < NS; i++){
+    float s = (float(i) + 0.5) * ds;
+    float mid = 4.0 * s * (t - s) / max(t * t, 1e-6);                 // 0 at the skin, 1 half way through
+    float f = inkField(q + ri * s);
+    float dens = (0.05 + 0.95 * pow(smoothstep(0.34, 0.82, f), 2.0)) * (0.35 + 0.65 * mid);   // clouds with clear water between
+    acc += dens * ds;
+    fsum += f * dens; wsum += dens;
+    swirl += inkColour(clamp(pow(thick * mid, 1.5) + (f - 0.5) * 1.0, 0.0, 1.0)) * dens;
+  }
+  float fm = inkField(q + ri * (0.5 * t));                            // the cloud at the middle of the drop
+  vec3 c = mix(inkColour(clamp(pow(thick, 1.8) * 1.05 + (fm - 0.5) * 0.9, 0.0, 1.0)), swirl / max(wsum, 1e-4), 0.3);
+  c = mix(c, uTint * 1.1, uTintAmt);                                  // posture tint (jello blob palette)
+  c = mix(c, vec3(0.8, 0.82, 0.9), 0.55 * uFrost);                    // shoulder posture: milky
+  float alpha = 1.0 - exp(-acc * (1.1 + 1.5 * uFrost) / R);           // thin or clear parts see-through; ink clouds glow
+  vec3 ink = c * alpha * 2.2;
 
-  // shoulder posture: frosting. Light scatters in the body and on the skin: milky, soft highlights
-  // thicker parts scatter more, thin edges stay see-through, so it reads as frosted glass, not stone
-  float cloud = 0.65 + 0.35 * sin(5.0*p.x + uTime*0.2) * sin(4.0*p.y + 0.7) * sin(5.5*p.z - uTime*0.15); // uneven milkiness
-  float scatter = (1.0 - exp(-t * 2.2)) * cloud;
-  vec3 milky = (env(normalize(n + vec3(0.0, 0.8, 0.0))) * 0.13 + vec3(0.03)) * mix(vec3(1.0), tint, 0.5) * scatter;
-  vec3 glow = vec3(0.75, 0.82, 0.95) * pow(1.0 - cosi, 1.6) * 0.45;   // light passing through the thin edges
-  trans = mix(trans, trans * 0.4 + milky + glow * mix(vec3(1.0), tint, 0.5), uFrost);
-  refl  = mix(refl, env(n) * 0.2, 0.7 * uFrost);
-
-  vec3 col = mix(trans, refl, fres);
-  col += iri * fres * 0.25 * iriAmt;                                           // coloured sheen at grazing angles
+  // the skin: barely there. A faint reflection, a thin bright rim and a small highlight.
+  vec3 col = ink;
+  col += env(reflect(rd, n)) * fres * 0.35;
+  col += vec3(0.85, 0.9, 1.0) * pow(1.0 - cosi, 7.0) * 0.35;
+  col += vec3(0.1, 0.8, 1.0) * pow(1.0 - cosi, 3.0) * 0.28 * (1.0 - 0.6*uFrost);   // soft cyan where the drop thins out
   vec3 key = normalize(vec3(-0.4, 0.9, 0.5));
-  float specPow = mix(160.0, 14.0, uFrost);
-  col += vec3(1.0) * pow(max(dot(reflect(rd, n), key), 0.0), specPow) * mix(1.4, 0.3, uFrost);
-  col += tint * 0.05 * pow(1.0 - cosi, 2.0);                                   // keeps the edge readable on black
+  col += vec3(1.0) * pow(max(dot(reflect(rd, n), key), 0.0), mix(160.0, 14.0, uFrost)) * mix(0.9, 0.25, uFrost);
+
+  float lum = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(col, vec3(0.49, 0.45, 0.37) * lum * 1.8, 0.4*uWilt) * (1.0 - 0.25*uWilt);   // poor health: murky, dimmer
   return 1.0 - exp(-col * 1.25);                                               // soft tone map: highlights glow, don't clip
 }
 
@@ -194,13 +274,17 @@ void main(){
   vec3 cn = vec3(sin(uTilt), cos(uTilt), 0.0);
   vec3 col = vec3(0.0);
   float tFirst = 1e9;
+  float minD = 1e9; vec3 minP = vec3(0.0);   // closest approach, for the particle halo
 
   // bounding sphere
   vec3 oc = ro - uBound.xyz;
   float bb = dot(oc, rd);
   float cc = dot(oc, oc) - uBound.w*uBound.w;
   float disc = bb*bb - cc;
-  if (disc > 0.0){
+  if (disc > 0.0 && uGrain > 0.5){
+    float sq = sqrt(disc);
+    col = shadeGrainVolume(ro, rd, max(-bb - sq, 0.0), -bb + sq);
+  } else if (disc > 0.0){
     float sq = sqrt(disc);
     float t = max(-bb - sq, 0.0), tEnd = -bb + sq;
     int hits = 0;
@@ -210,6 +294,7 @@ void main(){
       vec3 p = ro + rd*t;
       float d = map(p);
       float ad = abs(d);
+      if (d < minD){ minD = d; minP = p; }
       if (ad > 0.005) armed = true;
       if (ad < 0.0012 && armed){
         vec3 n = calcNormal(p);
@@ -240,6 +325,8 @@ void main(){
   }
 
 
+  // liquid: a soft cyan glow just outside the outline, so the drop's edge diffuses into the dark like ink in water
+  if (uGrain < 0.5 && uSurface > 0.5 && uSurface < 1.5 && tFirst > 1e8 && minD < 1e8) col += vec3(0.1, 0.75, 1.0) * 0.22 * exp(-max(minD, 0.0) / (0.05 * max(uRtot, 0.05) + 0.01)) * (1.0 - 0.5*uWilt);
   col *= uBright;
   gl_FragColor = vec4(min(col, 1.0), 1.0);
 }`;
@@ -249,6 +336,11 @@ void main(){
 function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   const BALL_SECONDS  = 20 * 60;      // one metaball per 20 min at the desk
   const MAX_PER_DAY   = 24;           // 8 h cap
+  // Single dandelion, "turning back time": each day starts with every seed floating in the air around a bare head.
+  // Good posture held over time brings the seeds back one by one (as if the wind ran backwards); poor posture slowly
+  // lets them go again. Seconds of good posture per seed returning, and of poor posture per seed leaving:
+  const SEEDS = 48, SEED_RETURN_S = 30, SEED_LEAVE_S = 90;
+  const GOOD_DEV = 0.15, POOR_DEV = 0.4;   // worst of the five scores: ≥ 81 is good, ≤ 66 is poor (IDEAL 90, WORST 30)
   const DAY           = 86400;
   const WEEK          = 7 * DAY;
   const WORK_START    = 5 * 3600;     // clock 0 = Monday 04:00 → 09:00
@@ -261,8 +353,8 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     inputTau:  1.2,    // low-pass on incoming scores: removes frame-to-frame ML noise
     deadband:  0.035,  // changes smaller than ~2 score points do not retarget the shape…
     creep:     25,     // …they only drift in very slowly
-    metaball:  4.2,    // glide time for metaball geometry: starts in ≈1 s, half way ≈5 s, settled ≈14 s
-    dandelion: 3.0,    // glide time for the dandelion: starts in ≈0.7 s, half way ≈4 s, settled ≈11 s
+    metaball:  5.6,    // glide time for metaball geometry: starts in ≈1.3 s, half way ≈6.5 s, settled ≈18 s
+    dandelion: 5.0,    // glide time for the dandelion: slow and continuous, settled ≈18 s
     calm:      1,      // Motion slider: 0.5 (more responsive) … 2 (calmer)
   };
   const IDEAL = 90, WORST = 30;
@@ -276,12 +368,14 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   // =====================================================================
   //  State
   // =====================================================================
-  const input = shared ? shared.input : { trunk:95, stack:95, side:95, lean:0, head:95, shoulder:95, present:true };
-  const sm = shared ? shared.sm : { trunk:0, head:0, shoulder:0, tilt:0, stack:0 };  // smoothed deviations (stack: dandelion only)
+  const input = shared ? shared.input : { trunk:95, stack:95, side:95, lean:0, head:95, shoulder:95, present:true,
+      rTrunk:0, rLat:0, rHead:0, rProt:0, rElevL:0, rElevR:0, roll:0, stilt:0, wellbeing:0.9 };
+  const sm = shared ? shared.sm : { trunk:0, head:0, shoulder:0, tilt:0, stack:0, recline:0, prot:0, elevL:0, elevR:0, roll:0, stilt:0, wilt:0, away:0 };  // smoothed deviations (stack: dandelion only)
   const S = shared ? shared.S : {
     clock: WORK_START, speed: 60,
     bank: 1, bankShown: 1,           // banked volume in ball units (day 1 starts with one)
     balls: [], todayCount: 0, presentToday: 0, nextBallIn: BALL_SECONDS,
+    home: 0, homeShown: 0,           // single dandelion: seeds back on the head (0 … SEEDS); good posture brings them home
   };
   let demo = false;
 
@@ -310,6 +404,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       S.bank = Math.max(1, S.bank * MISSED_KEEP);          // missed workday: shrink gradually
     }
     S.todayCount = 0; S.presentToday = 0; S.nextBallIn = BALL_SECONDS;
+    S.home = 0;                                            // a new day: the seeds are back out in the air
   }
 
   function resetWeek(){
@@ -319,6 +414,12 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   }
 
   function tickSim(dt, away){
+    // single dandelion: posture over time moves seeds home or away (in simulated time, so the Simulator speeds it up)
+    if (input.present && !away){
+      const worst = Math.max(dev(input.trunk), dev(input.stack), dev(input.head), dev(input.shoulder), dev(input.side));
+      if (worst <= GOOD_DEV) S.home = Math.min(SEEDS, S.home + dt / SEED_RETURN_S);
+      else if (worst >= POOR_DEV) S.home = Math.max(0, S.home - dt / SEED_LEAVE_S);
+    }
     // presence → metaballs
     if (input.present && !away){
       let t = dt;
@@ -332,11 +433,37 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   }
 
   // ---- Motion: score → filtered → deadbanded target → eased glide (critically damped, no overshoot) ----
-  const MO_KEYS = ['trunk','stack','head','shoulder','tilt'];
+  const MO_KEYS = ['trunk','stack','head','shoulder','tilt','recline','prot','elevL','elevR','roll','stilt','wilt','away'];
   const mo = shared ? shared.mo : {};
   if (!shared) for (const k of MO_KEYS) mo[k] = { f:0, t:0, x:0, v:0 };       // filtered, target, shown value, velocity
   // lean direction blends smoothly through the centre, so a noisy lean near 0 cannot flip the tilt side
-  const rawDev = k => k === 'tilt' ? dev(input.side) * MAX_TILT * clamp(input.lean / 0.15, -1, 1) : dev(input[k]);
+  // Metaballs (surface < 2) take the raw parameters across their full range, as the jello blob does; the dandelion
+  // keeps EMA's scores with its IDEAL..WORST band.
+  const META = view.surface < 2, D2R = Math.PI / 180;
+  const sev = s => clamp((100 - s) / 100, 0, 1);
+  const rawDev = k => {
+    if (k === 'tilt') return (META ? clamp(Math.abs(input.rLat), 0, 1) : dev(input.side)) * MAX_TILT * clamp(input.lean / 0.15, -1, 1);
+    // single dandelion: the trunk score splits by direction, so leaning back bends the stem back instead of hooking it over
+    const BACK = view.surface === 2 && input.rTrunk < 0;
+    if (!META && k === 'trunk') return BACK ? 0 : dev(input.trunk);
+    if (!META && k === 'recline') return BACK ? dev(input.trunk) : 0;
+    if (!META && ['stack','head','shoulder'].includes(k)) return dev(input[k]);
+    switch (k) {
+      case 'trunk':    return clamp(input.rTrunk, 0, 1);          // slumping only; leaning back is its own channel
+      case 'recline':  return clamp(-input.rTrunk, 0, 1);
+      case 'head':     return clamp(input.rHead, 0, 1);
+      case 'stack':    return sev(input.stack);
+      case 'shoulder': return sev(input.shoulder);
+      case 'prot':     return clamp(input.rProt, 0, 1);
+      case 'elevL':    return clamp(input.rElevL, 0, 1);
+      case 'elevR':    return clamp(input.rElevR, 0, 1);
+      case 'roll':     return clamp(input.roll, -35, 35) * D2R;
+      case 'stilt':    return clamp(input.stilt, -20, 20) * D2R;
+      case 'wilt':     return 1 - ss(0.25, 0.78, input.wellbeing);   // as the jello blob's wilt
+      case 'away':     return input.present ? 0 : 1;
+    }
+    return 0;
+  };
   function glide(x, v, target, time, dt){
     const w = 2 / time, a = w * dt, e = 1 / (1 + a + 0.48*a*a + 0.235*a*a*a);
     const c = x - target, tmp = (v + w * c) * dt;
@@ -351,7 +478,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     for (const k of MO_KEYS){
       const m = mo[k];
       m.f += (rawDev(k) - m.f) * a;
-      const db = MOTION.deadband * (k === 'tilt' ? MAX_TILT : 1);
+      const db = MOTION.deadband * ((k === 'tilt' || k === 'roll' || k === 'stilt') ? MAX_TILT : 1);
       if (Math.abs(m.f - m.t) > db) m.t = m.f; else m.t += (m.f - m.t) * creep;
       [m.x, m.v] = glide(m.x, m.v, m.t, time, dt);
       sm[k] = m.x;
@@ -367,6 +494,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   function settleMotion(){                                     // jump straight to the current scores (stills, presets)
     for (const k of MO_KEYS){ const m = mo[k]; m.f = m.t = m.x = rawDev(k); m.v = 0; sm[k] = m.x; }
     for (const b of S.balls){ if (!b.banking){ b.g = 1 - mo.stack.t; b.gv = 0; } }
+    S.homeShown = S.home;
   }
 
   function advance(dt, away = false){
@@ -402,6 +530,8 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       if (b.g >= 1){ S.balls.splice(i, 1); S.bank += 1; S.bankShown += 1; }
     }
     S.bankShown += (S.bank - S.bankShown) * (1 - Math.exp(-dt / 2.5));
+    // shown seeds follow slowly: a seed glides home over its ~30 s; a big jump (Simulator, new day) still takes ~10 s
+    S.homeShown += (S.home - S.homeShown) * (1 - Math.exp(-dt / 3.5));
     Plant.tick(dt);
   }
 
@@ -425,25 +555,141 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
   const U = {};
   for (const n of ['uRes','uRo','uTa','uC','uBalls','uN','uBound','uRunit','uRc','uExt','uTrunk','uHead','uSag',
-                   'uTilt','uBright','uLineHW','uTime','uMode','uColA','uColB','SP','uSurface','uShear','uFocal','uFrost']) U[n] = gl.getUniformLocation(prog, n);
+                   'uTilt','uBright','uLineHW','uTime','uMode','uColA','uColB','SP','uSurface','uShear','uFocal','uFrost','uGrain','uRecline','uRoll','uSTilt','uWilt','uTint','uTintAmt','uComp','uRtot']) U[n] = gl.getUniformLocation(prog, n);
 
-  const ballBuf = new Float32Array(25 * 4);
+  const ballBuf = new Float32Array(31 * 4);
 
   function resize(){}   // Posture Buddy: the visual sets the canvas size
 
-  const FIT = 0.75, FIT_EASE = 1.2;                  // Posture Buddy: auto-fit share of the screen, easing (s)
+  const FIT = 0.94, FIT_OUT = 0.8, FIT_IN = 4.0;     // Posture Buddy: share of the screen the frame fills; easing out / back in (s)
   const fit = { focal: null, y: null, t: null };     // per renderer, so each screen fits its own shape
+  // ---- Framing. The camera holds still: the frame is the envelope of the shapes this desk-time volume takes at
+  // every posture's full strength (trunk +/-1, forward head, ear-shoulder-hip, side balance with head and shoulder
+  // tilt, raised shoulders, poor health), with today's metaballs gathered or fully scattered. It only changes as desk
+  // time adds volume. If an unusual mix of postures would still reach past it, the frame widens just enough (quickly)
+  // and settles back (slowly) once the shape is inside again, so the form is never cut off.
+  const SHEAR = 0.7, D2R_ = Math.PI / 180;
+  const SLIDE = 0.9 * Math.sin(35 * D2R_) + 0.6 * Math.sin(20 * D2R_);   // crown slide at full head + shoulder tilt
+  // shoulder droplets: [side (1 = screen right, 0 = middle), tension at which it starts to bud]
+  const DROP_SLOTS = [[1, 0.15], [1, 0.5], [-1, 0.15], [-1, 0.5], [0, 0.12], [0, 0.45]];
+  // a droplet grows from nothing as tension rises and shrinks back to nothing, so its volume leaves and rejoins the
+  // body gradually
+  const dropSize = (i, det, dR) => dR * (0.7 + 0.3 * det) * ss(0, 0.5, det) * (i % 2 ? 0.8 : 1) * (DROP_SLOTS[i][0] ? 1 : 0.85);
+  // droplet centre around the core centre; they bud off the top of the (stretched, pinched) body
+  const dropPos = (i, det, R, top, wid) => {
+    const side = DROP_SLOTS[i][0], alt = i % 2 ? 1 : -1;
+    return [(side ? side * R * 0.45 + alt * 0.12 * R : alt * 0.5 * R) * wid,
+            top - R * 0.5 + det * (R * 0.85 + 0.13 + (i % 2 ? 0.05 : 0)),
+            (side ? alt * 0.12 * R : R * 0.2) * wid];
+  };
+  const DIRS = (() => { const d = []; for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1])
+    if (x || y || z) { const l = Math.hypot(x, y, z); d.push([x / l, y / l, z / l]); } return d; })();
+  // World bounds of a shape: parts [x, y, z, r, outside] around the core centre (outside = a metaball or droplet,
+  // which skips the stretch and pinch), pushed through map()'s deformations in reverse. The pinch only narrows, so
+  // it is left out (safe).
+  function shapeBounds(parts, R, trunk, comp, tilt, slide, cy, out){
+    const stU = 1 + Math.max(trunk, 0), stD = 1 + Math.max(-trunk, 0), nar = 1 / Math.sqrt(0.5 * (stU + stD));
+    const fa = tilt * 0.35, ca = Math.cos(fa), sa = Math.sin(fa), shk = SHEAR * Math.tan(tilt);
+    // blend bulge (several blends can stack), wilt ripple; the particle surface also scatters grain just outside
+    const pad = R_UNIT * 1.8 / 3 + 0.035 * R + 0.01 + (view.grain ? 1.2 * (0.07 * Math.max(R * 3, 0.15) + 0.012) : 0);
+    for (const [px, py, pz, r, outside] of parts) for (const [dx, dy, dz] of DIRS){
+      let x = px + dx * r, y = py + dy * r, z = pz + dz * r;
+      if (!outside){ x *= nar; z *= nar; y *= comp; y *= y > 0 ? stU : stD; }
+      const hb = ss(-0.3 * R, 1.2 * R, y);
+      x -= slide * R * hb * hb;
+      x += shk * y;
+      const wx = ca * x + sa * y, wy = -sa * x + ca * y + cy;
+      out.halfX = Math.max(out.halfX, Math.hypot(wx, z) + pad);
+      out.top = Math.max(out.top, wy + pad); out.bottom = Math.min(out.bottom, wy - pad);
+    }
+    return out;
+  }
+  // [trunk, head, side balance, droplet tension, poor health]; head and shoulder tilt follow the lean
+  const POSES = [[0, 0, 0, 0, 0], [1, 0, 0, 0, 0], [-1, 0, 0, 0, 0], [0, 1, 0, 0, 0], [1, 1, 0, 0, 0], [-1, 1, 0, 0, 0],
+                 [0, 0, 1, 0, 0], [0, 0, -1, 0, 0], [0, 0, 0, 1, 0], [1, 0, 0, 1, 0], [-1, 0, 0, 1, 0], [1, 1, 0, 1, 0],
+                 [0, 0, 0, 0, 1], [0, 0, 0, 1, 1], [1, 1, 0, 0, 1]];
+  const env = { key: '', top: 0, bottom: 0, halfX: 0 };
+  function frameEnvelope(total){
+    const key = total.toFixed(3) + '|' + S.balls.length;
+    if (env.key === key) return env;
+    const Rtot = R_UNIT * Math.cbrt(total), dR = Math.max(R_UNIT * 0.3, Rtot * 0.14);
+    const out = { top: -1e9, bottom: 1e9, halfX: 0 };
+    for (const [trunk, head, lat, tens, wilt] of POSES) for (const gathered of [true, false]){
+      const dets = DROP_SLOTS.map(([, th]) => ss(th, th + 0.3, clamp(tens + 0.3 * wilt, 0, 1)));
+      let dropVol = 0;
+      dets.forEach((det, i) => { if (det >= 0.001) dropVol += (dropSize(i, det, dR) / R_UNIT) ** 3; });
+      let core = S.bankShown;
+      if (gathered) for (const b of S.balls) core += ss(0, 1, b.grow);
+      const R = R_UNIT * Math.cbrt(Math.max(core - dropVol, 0.5 * core));
+      const stU = 1 + Math.max(trunk, 0), stD = 1 + Math.max(-trunk, 0), comp = pinchComp(head, R, stU, stD);
+      const parts = [[0, 0, 0, R, false]];
+      if (!gathered) for (const b of S.balls){
+        const r = R_UNIT * ss(0, 1, b.grow);
+        if (r < 1e-4) continue;
+        const far = R + R_UNIT + b.dist * Rtot / R_MAX, h = Math.hypot(b.dir[0], b.dir[2]) * far;
+        const y = Math.max(b.dir[1] * far * 0.8, r - Rtot * 1.4 + 0.02);
+        parts.push([h, y, 0, r, true], [-h, y, 0, r, true], [0, y, h, r, true]);   // it orbits: try both sides
+      }
+      const nar = 1 / Math.sqrt(0.5 * (stU + stD));
+      dets.forEach((det, i) => { if (det < 0.001) return;
+        const [x, y, z] = dropPos(i, det, R, R * comp * stU, nar); parts.push([x, y + 0.015, z, dropSize(i, det, dR), true]); });
+      const cy = Rtot * 1.4 - 0.3 * Rtot * wilt;
+      for (const sl of lat ? [1, -1] : [0]) shapeBounds(parts, R, trunk, comp, lat * MAX_TILT, sl * SLIDE, cy, out);
+    }
+    Object.assign(env, out, { key });
+    return env;
+  }
+  // Forward head: the pinch takes volume out of the middle; making the form this much taller gives it back. For a
+  // sphere of radius R (local units), with the pinch depth 0.6*head and the band and centre the shader uses. The pinch
+  // is placed in world height, so it gets relatively narrower as the form lengthens: a few rounds settle the value.
+  function pinchComp(head, R, stU, stD){
+    if (head < 1e-3) return 1;
+    const band0 = 0.3 + 0.03 / Math.max(R, 1e-3);              // band / R before lengthening
+    const u00 = 0.5 * (stU - stD) / (stU > stD ? stU : stD);   // pinch centre, local
+    let L = 1;
+    for (let it = 0; it < 4; it++){
+      const band = band0 / L, u0 = u00 / L;
+      let a = 0, b = 0;
+      for (let i = 0; i < 64; i++){
+        const u = -1 + (i + 0.5) / 32, w = 1 - u * u, p = 1 - 0.6 * head * Math.exp(-(((u - u0) / band) ** 2));
+        a += w * p * p; b += w;
+      }
+      L = b / a;
+    }
+    return L;
+  }
   function draw(tReal){
     resize();
     // ---- layout the form ----
-    let absorbed = 0;
-    for (const b of S.balls) absorbed += ss(0.8, 1, b.g) * ss(0, 1, b.grow);
-    const coreVol = S.bankShown + absorbed;
-    const Rc = R_UNIT * Math.cbrt(coreVol) * (1 + 0.008*Math.sin(tReal*0.3));
+    // Volume is kept: the whole form (banked core + today's metaballs + shoulder droplets) always holds the desk-time
+    // volume. Posture only moves volume around (balls absorbed or scattered, droplets budding off the core, the
+    // stretch and pinch in the shader are volume-preserving), so it never makes the form bigger or smaller.
+    let absorbed = 0, total = S.bankShown;
+    for (const b of S.balls) { absorbed += ss(0.8, 1, b.g) * ss(0, 1, b.grow); total += ss(0, 1, b.grow); }
+    const Rtot = R_UNIT * Math.cbrt(total);           // size of the whole form; sets the position and the framing
+    const coreVol0 = S.bankShown + absorbed;
+    const Rc0 = R_UNIT * Math.cbrt(coreVol0);
+    // shoulder droplets (sized first: their volume is taken from the core)
+    const wiltT = 0.3 * ss(0.5, 1, sm.wilt);
+    const tensR = clamp(sm.elevL + wiltT, 0, 1);
+    const tensL = clamp(sm.elevR + wiltT, 0, 1);
+    const tensC = clamp(sm.prot + wiltT, 0, 1);
+    const tens = [tensR, tensR, tensL, tensL, tensC, tensC];
+    const dropR = Math.max(R_UNIT * 0.3, Rc0 * 0.14);
+    let dropVol = 0;
+    const dets = DROP_SLOTS.map(([, th], i) => {
+      const det = ss(th, th + 0.3, tens[i]);
+      if (det >= 0.001) dropVol += (dropSize(i, det, dropR) / R_UNIT) ** 3;
+      return det;
+    });
+    const Rc = R_UNIT * Math.cbrt(Math.max(coreVol0 - dropVol, 0.5 * coreVol0)) * (1 + 0.008*Math.sin(tReal*0.3));
     const dT = sm.trunk;
-    const sag = 1 - 0.45 * dT;
-    const cy = (1 - dT) * (Rc + 0.5) + dT * (Rc * 0.45);   // melting: the body settles into its puddle
+    const sag = 1;   // no sag: trunk stretches the form instead (shader)
+    // with no floor, the travel scales with the form, so a fixed camera keeps a small (early-day) form readable
+    const cy = Rtot * 1.4 - 0.3 * Rtot * sm.wilt;   // the centre stays put (trunk stretches the form around it); poor health sinks it
 
+    const stUNow = 1 + sm.trunk, stDNow = 1 + sm.recline, narNow = 1 / Math.sqrt(0.5 * (stUNow + stDNow));
+    const compNow = pinchComp(sm.head, Rc, stUNow, stDNow);
     ballBuf.fill(0);
     ballBuf[3] = Rc;
     let ext = Rc, n = 1;
@@ -451,7 +697,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       if (n >= 25) break;
       const ab = ss(0.8, 1, b.g);
       const r = R_UNIT * Math.cbrt(Math.max(0, 1 - ab)) * ss(0, 1, b.grow);
-      const far = Rc + R_UNIT + b.dist, near = Rc * 0.55;
+      const far = Rc + R_UNIT + b.dist * Rtot / R_MAX, near = Rc * 0.55;   // scatter scales with the form, so it stays in frame
       let d = far + (near - far) * ss(0, 0.95, b.g);
       d *= 1 + 0.015 * Math.sin(tReal * 0.3 + b.phase) * (1 - b.g);
       const ang = b.phase + tReal * 0.025 * (1 - b.g);
@@ -464,20 +710,44 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       ext = Math.max(ext, Math.hypot(px, py, pz) + r);
       n++;
     }
+    // ---- shoulders -> droplets (as on the jello blob): small metaballs bud off the top on the tense side, mirror-style
+    // (left shoulder raised -> screen right); rolled-forward shoulders bud them in the middle; poor health adds a little.
+    // Their volume comes out of the core (above), so the total stays the same.
+    for (let i = 0; i < DROP_SLOTS.length && n < 31; i++) {
+      const det = dets[i];
+      if (det < 0.001) continue;
+      const [px, py0, pz] = dropPos(i, det, Rc, Rc * compNow * stUNow, compNow * narNow);
+      const py = py0 + 0.015 * det * Math.sin(tReal * (0.5 + 0.11 * i) + i * 1.7);
+      const r = dropSize(i, det, dropR);
+      ballBuf.set([px, py, pz, r], n * 4);
+      ext = Math.max(ext, Math.hypot(px, py, pz) + r);
+      n++;
+    }
     const puddleR = Math.max(Rc, 0.12) * 2.7;
-    const boundR = Math.max(ext * 1.9 + 0.1, Math.hypot(cy, puddleR) + 0.15);
+    const boundR = Math.max(ext * 1.9 + 0.1, Math.hypot(cy, puddleR) + 0.15) + (view.grain ? 2.5 * Rtot : 0);   // particle: room for the blur
 
     // ---- Posture Buddy: auto-fit. Frame the form as it is now (not a full week's growth): aim at its middle and
     // zoom so it fills FIT of the screen, easing as it changes. Extents follow map() in the shader, generously.
-    const pm = ss(0.35, 0.95, sm.trunk);
-    const halfY = ext * sag * (1 + 0.18 * sm.head);
-    const top = cy + halfY, bottom = pm > 0.001 ? 0 : Math.max(0, cy - halfY);
-    const shift = halfY * (Math.abs(Math.sin(sm.tilt * 0.35)) + (view.surface ? 0.7 * Math.abs(Math.tan(sm.tilt)) : 0));
-    const halfX = Math.max(ext * (1 + 0.8 * sm.trunk) + shift, pm > 0.001 ? Math.max(Rc, 0.12) * (0.6 + 1.5 * pm) * 1.12 : 0);
+    // Fixed framing, like the jello blob: posture never moves or zooms the camera. The frame is sized for the form's
+    // current size (desk-time growth only) with room for every posture: upright to fully melted, leaning, pinched.
+    // The frame holds the shapes this volume takes at every posture (frameEnvelope), so posture doesn't zoom the camera
+    // and the form never leaves the screen; it changes as desk time adds volume.
+    const env = frameEnvelope(total);
+    // the shape right now (safety net: an unusual mix of postures can reach past the envelope)
+    const parts = [[0, 0, 0, Rc, false]];
+    for (let i = 1; i < n; i++) parts.push([Math.hypot(ballBuf[i*4], ballBuf[i*4+2]), ballBuf[i*4+1], 0, ballBuf[i*4+3], true],
+                                           [-Math.hypot(ballBuf[i*4], ballBuf[i*4+2]), ballBuf[i*4+1], 0, ballBuf[i*4+3], true]);
+    const now = shapeBounds(parts, Rc, sm.trunk - sm.recline, compNow, sm.tilt, -(Math.sin(sm.roll) * 0.9 + Math.sin(sm.stilt) * 0.6), cy,
+                            { top: env.top, bottom: env.bottom, halfX: env.halfX });
+    const top = now.top, bottom = now.bottom;
+    const dist0 = Math.hypot(5.0, 0.8), persp = dist0 / Math.max(dist0 - now.halfX, 1);       // near side looks bigger
+    const halfX = now.halfX * persp;
     const short = Math.min(canvas.width, canvas.height), roomX = canvas.width / short, roomY = canvas.height / short;
-    const midY = (top + bottom) / 2, dist0 = Math.hypot(5.0, 0.8);
-    const wantFocal = FIT * dist0 / Math.max(halfX / roomX, (top - bottom) / 2 / roomY, 0.05);
-    const k = fit.t === null ? 1 : 1 - Math.exp(-Math.min(0.2, Math.max(0, tReal - fit.t)) / FIT_EASE);
+    const midY = (top + bottom) / 2;
+    const wantFocal = FIT * dist0 / Math.max(halfX / roomX, (top - bottom) / 2 * persp / roomY, 0.05);
+    // widen quickly (never cut the form off), settle back slowly
+    const tau = fit.focal !== null && wantFocal < fit.focal ? FIT_OUT : FIT_IN;
+    const k = fit.t === null ? 1 : 1 - Math.exp(-Math.min(0.2, Math.max(0, tReal - fit.t)) / tau);
     fit.focal = fit.focal === null ? wantFocal : fit.focal + (wantFocal - fit.focal) * k;
     fit.y = fit.y === null ? midY : fit.y + (midY - fit.y) * k;
     fit.t = tReal;
@@ -503,13 +773,14 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     gl.uniform4f(U.uBound, 0, cy, 0, boundR);
     gl.uniform1f(U.uRunit, R_UNIT);
     gl.uniform1f(U.uRc, Rc);
+    gl.uniform1f(U.uRtot, Rtot);
     gl.uniform1f(U.uExt, Math.max(ext, 0.15));
     gl.uniform1f(U.uTrunk, sm.trunk);
     gl.uniform1f(U.uHead, sm.head);
     gl.uniform1f(U.uSag, sag);
     gl.uniform1f(U.uTilt, sm.tilt);
     // shoulder posture: frosting in liquid mode, dimming in contour mode
-    gl.uniform1f(U.uBright, view.surface ? 1 : 1 - 0.78 * sm.shoulder);
+    gl.uniform1f(U.uBright, (view.surface ? 1 : 1 - 0.78 * sm.shoulder) * (1 - 0.5 * sm.away));   // nobody in view: dim to half, like the jello blob
     gl.uniform1f(U.uFrost, view.surface ? sm.shoulder : 0);
     gl.uniform1f(U.uLineHW, lineHW);
     gl.uniform1f(U.uTime, tReal);
@@ -517,6 +788,19 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     gl.uniform3fv(U.uColA, view.colA);
     gl.uniform3fv(U.uColB, view.colB);
     gl.uniform1f(U.uSurface, view.surface);
+    gl.uniform1f(U.uGrain, view.grain || 0);
+    gl.uniform1f(U.uRecline, sm.recline);
+    gl.uniform1f(U.uRoll, -sm.roll);
+    gl.uniform1f(U.uSTilt, -sm.stilt);
+    gl.uniform1f(U.uWilt, sm.wilt);
+    gl.uniform1f(U.uComp, pinchComp(sm.head, Rc, 1 + sm.trunk, 1 + sm.recline));
+    // posture tint from the jello blob's palette (slump, lean back, head, side, shoulders), blended by strength, at most 30%
+    const TW = [[[0.29, 0.32, 0.85], sm.trunk], [[0.35, 0.72, 0.94], sm.recline], [[0.96, 0.65, 0.25], sm.head],
+                [[0.95, 0.83, 0.36], Math.abs(sm.tilt) / MAX_TILT], [[1.0, 0.44, 0.57], Math.max(sm.prot, sm.elevL, sm.elevR)]];
+    let tw = 0, tpeak = 0; const tc = [0, 0, 0];
+    for (const [c, w] of TW) { tc[0] += c[0] * w; tc[1] += c[1] * w; tc[2] += c[2] * w; tw += w; tpeak = Math.max(tpeak, w); }
+    if (tw > 1e-3) gl.uniform3f(U.uTint, tc[0] / tw, tc[1] / tw, tc[2] / tw); else gl.uniform3f(U.uTint, 1, 1, 1);
+    gl.uniform1f(U.uTintAmt, 0.3 * ss(0, 0.7, tpeak));
     gl.uniform1f(U.uShear, view.surface ? 0.7 : 0.0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -539,6 +823,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     const RIGHT0 = [Math.cos(BASE_AZ), 0, -Math.sin(BASE_AZ)];     // fixed world "screen right" for the lean
     const TOWARD0 = [Math.sin(BASE_AZ), 0, Math.cos(BASE_AZ)];     // toward the viewer
     const DROOP_DIR = V.norm([0.8, 0, -0.6]);
+    const BACK_DIR = V.mul(DROOP_DIR, -1);                          // leaning back: the opposite way to the slump
     const NOD_DIR = V.norm(V.add(V.mul(TOWARD0, 0.6), RIGHT0));
     const perp = a => { const u = V.norm(V.cross(a, Math.abs(a[1]) < 0.9 ? UP : [1,0,0])); return [u, V.cross(a, u)]; };
     const KIND = {
@@ -548,10 +833,12 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       pappus:{ w:0.45, a:0.15, c:1 },
     };
     let cam, offX = 0, px = 1, batches = new Map(), snap = true, blow = null;
-    // Posture Buddy: auto-fit. Every projected point extends `box`; after each frame the zoom and centre ease toward
-    // framing that box at PFIT of the screen (per renderer, so each screen fits its own shape).
-    const PFIT = 0.8, PFIT_EASE = 1.2;
-    let fitZ = 1, fitX = 0, fitY = 0, fitT = null, box = null;
+    // Posture Buddy: framing. The zoom and centre frame an envelope of every posture's full strength at the current
+    // amount of growth (and the whole camera sway), so posture never moves the camera: the stem's foot stays put on
+    // screen and the plant keeps its scale. Only growth (desk time) changes the framing, slowly.
+    const PFIT = 0.92, PFIT_EASE = 3.0;
+    const PLANT_SCALE = 1.25;   // the plant is drawn this much bigger than the envelope fit, grown from the stem's foot
+    let fitZ = 1, fitX = 0, fitY = 0, fitT = null, box = null, measuring = false, env = null;
     const grow = p => { if (box) { box[0] = Math.min(box[0], p[0]); box[1] = Math.max(box[1], p[0]); box[2] = Math.min(box[2], p[1]); box[3] = Math.max(box[3], p[1]); } };
 
     function units(){ let u = S.bankShown; for (const b of S.balls) u += ss(0, 1, b.grow); return u; }
@@ -566,24 +853,32 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     }
     const depthA = z => clamp(1.25 - (z - 3.2) / 3.0, 0.45, 1);
     function bucket(key, make){ let b = batches.get(key); if (!b){ b = make(); batches.set(key, b); } return b; }
+    // single dandelion in colour: seeds brighter and each seed tip glows (a soft sprite, batched)
+    const BUDS = () => view.mode === 2 && view.surface === 2;
+    let tips = [], budSprite = null, budKey = '';
     function seg(kind, a, b, alpha){
       if (alpha <= 0.004) return;
+      if (BUDS()) alpha *= kind === 'stem' ? 1.8 : 1.6;
       const p = cam.project(a), q = cam.project(b);
       grow(p); grow(q);
+      if (measuring) return;
       const K = KIND[kind], lvl = Math.round(clamp(K.a * alpha * depthA((p[2] + q[2]) / 2), 0, 1) * 48);
       if (!lvl) return;
       bucket(kind + lvl, () => ({ kind, lvl, pts:[] })).pts.push(p[0], p[1], q[0], q[1]);
     }
     function dot(a, alpha, r){
       if (alpha <= 0.004) return;
-      const p = cam.project(a), lvl = Math.round(clamp(0.7 * alpha * depthA(p[2]), 0, 1) * 48);
+      const p = cam.project(a), lvl = Math.round(clamp(0.7 * alpha * depthA(p[2]) * (BUDS() ? 1.4 : 1), 0, 1) * 48);
       grow(p);
+      if (measuring) return;
+      if (BUDS()) tips.push(p[0], p[1], alpha * depthA(p[2]));
       if (!lvl) return;
       bucket('dot' + r + '_' + lvl, () => ({ kind:'dot', r, lvl, pts:[] })).pts.push(p[0], p[1]);
     }
     function colorFor(c){
       if (view.mode === 0) return [0.91, 0.94, 1];
       if (view.mode === 1) return view.colA;
+      if (view.surface === 2 && c > 0) c = 0.55 + 0.45 * c;     // single dandelion: only the stem stays green
       return V.mix(view.colA, view.colB, c);                     // Bottom colour = stem, Top colour = seeds
     }
     const rgba = (c, a) => `rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`;
@@ -606,11 +901,27 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
         }
       }
       batches = new Map();
+      if (tips.length){
+        const key = view.colB.join();
+        if (!budSprite || budKey !== key){
+          budSprite = document.createElement('canvas'); budSprite.width = budSprite.height = 64; budKey = key;
+          const g2 = budSprite.getContext('2d'), gr = g2.createRadialGradient(32, 32, 0, 32, 32, 32), c = view.colB;
+          gr.addColorStop(0, rgba(c, 1)); gr.addColorStop(0.25, rgba(c, 0.35)); gr.addColorStop(1, rgba(c, 0));
+          g2.fillStyle = gr; g2.fillRect(0, 0, 64, 64);
+        }
+        const r = 5 * px;
+        for (let i = 0; i < tips.length; i += 3){
+          ctx.globalAlpha = Math.min(1, 0.55 * tips[i+2]);
+          ctx.drawImage(budSprite, tips[i] - r, tips[i+1] - r, 2 * r, 2 * r);
+        }
+        ctx.globalAlpha = 1; tips = [];
+      }
     }
     function glow(p, R, alpha){
+      if (measuring) return;
       const q = cam.project(p), r = R * px;
       const g = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], r);
-      const c = colorFor(0.6);
+      const c = colorFor(view.mode === 2 && view.surface === 2 ? 1 : 0.6);   // single dandelion: the head glows seed-coloured
       g.addColorStop(0, rgba(c, 0.55 * alpha)); g.addColorStop(1, rgba(c, 0));
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 6.2832); ctx.fill();
     }
@@ -653,15 +964,59 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       }
     }
 
+    // Single dandelion, "turning back time": SEEDS seeds, `home` of them back on the head (fractional: the next one is
+    // on its way). The rest float in the air around the head, parachutes up, drifting gently downwind. A returning seed
+    // retraces the blow backwards: an upwind arc from the air back onto the head, turning as it comes.
+    const WIND = V.norm(V.add(RIGHT0, V.mul(TOWARD0, 0.25)));
+    function returnGlobe(c, axis, R, home, o, t){
+      const [hu, hv] = perp(axis);
+      const cosMax = Math.cos(o.phiMax);
+      const foldN = o.fold / 0.62, open = 0.95 * (1 - 0.7 * foldN);
+      for (let i = 0; i < SEEDS; i++){
+        const rank = (i * 29) % SEEDS;                              // the order seeds come home: scattered over the head
+        const e = ss(0, 1, clamp(home - rank, 0, 1));             // 0 = in the air, 1 = home
+        const u1 = frac(0.5 + i * 0.7548776662), u2 = frac(0.5 + i * 0.5698402910);
+        const cphi = 1 - (1 - cosMax) * u1, sphi = Math.sqrt(Math.max(0, 1 - cphi*cphi)), th = 6.2832 * u2;
+        let d = V.norm(V.add(V.add(V.mul(hu, sphi*Math.cos(th)), V.mul(hv, sphi*Math.sin(th))), V.mul(axis, cphi)));
+        d = V.norm(V.mix(d, axis, o.fold));                       // shoulders: fold into a bud
+        d = V.norm(V.mix(d, DOWN, 0.45 * o.sag));                  // trunk: seeds sag, the head hangs
+        const h1 = rnd(i, 1), h2 = rnd(i, 2), h3 = rnd(i, 3), h4 = rnd(i, 4), h5 = rnd(i, 5), h6 = rnd(i, 6);
+        const len = R * (0.92 + 0.12 * h1) * (1 - 0.15 * foldN);
+        const base = V.add(c, V.mul(d, R * 0.13)), homeTip = V.add(c, V.mul(d, len));
+        // where it floats: around the head, leaning downwind and a little up, bobbing slowly
+        const away = V.norm(V.add(V.add(V.mul([2*h3 - 1, 2*h4 - 1, 2*h5 - 1], 1.0), V.mul(WIND, 0.45)), V.mul(UP, 0.1)));
+        const bob = [Math.sin(t*0.21 + h3*6)*0.05, Math.sin(t*0.17 + h4*6)*0.06, Math.sin(t*0.19 + h5*6)*0.05];
+        const air = V.add(V.add(c, V.mul(away, R * (1.35 + 0.8 * h6))), V.mul(bob, R / 0.55));
+        const pdAir = V.norm(V.add(V.add(UP, V.mul(WIND, 0.35)), [Math.sin(t*0.3 + h1*6)*0.12, 0, Math.cos(t*0.27 + h2*6)*0.12]));
+        // the way home: straight between air and head, bowed upwind (the blow played backwards)
+        const arc = V.mul(V.add(V.mul(UP, 0.45), V.mul(WIND, -0.35)), R * (0.5 + 0.6 * h2) * Math.sin(Math.PI * e));
+        const tip = V.add(V.add(V.mul(air, 1 - e), V.mul(homeTip, e)), arc);
+        const pd = V.norm(V.mix(pdAir, d, e));
+        const stalk = e >= 1 ? Math.hypot(...V.sub(homeTip, base)) : R * (0.4 + 0.45 * e);
+        const w = o.alpha * (0.8 + 0.2 * e);
+        seg('beak', V.sub(tip, V.mul(pd, stalk)), tip, w * (e >= 1 ? 1 : 1.2));
+        const [pu, pv] = perp(pd), plen = R * 0.36, spin = i + (1 - e) * 3 * Math.sin(t * 0.15 + h6 * 6);   // turning in the air
+        const opn = e >= 1 ? open : 0.95;
+        for (let k = 0; k < o.fil; k++){
+          const ang = k / o.fil * 6.2832 + spin;
+          const fd = V.norm(V.add(V.mul(pd, 0.6), V.mul(V.add(V.mul(pu, Math.cos(ang)), V.mul(pv, Math.sin(ang))), opn)));
+          seg('pappus', tip, V.add(tip, V.mul(fd, plen)), w);
+        }
+        dot(tip, w, o.dotR);
+      }
+    }
+
     // The whole plant for a given amount of growth U and posture state.
     function plant(U, p, t, branch, extra = {}){
       const g = Math.sqrt(clamp(U / FULL_WEEK, 0, 1));
-      const L = (0.6 + 1.1 * g) * (1 - 0.12 * p.trunk);
+      const rec = p.recline || 0;
+      const L = (0.6 + 1.1 * g) * (1 - 0.12 * p.trunk - 0.05 * rec);
       const R = 0.18 + 0.5 * g;
       const alpha = extra.alpha ?? 1;
       // stem: droop (trunk) hooks the top over; lean (side) curves the whole stem
       const sway = V.add(V.mul(RIGHT0, 0.02 * Math.sin(t * 0.22)), V.mul(TOWARD0, 0.014 * Math.sin(t * 0.17 + 1)));
-      const bendVec = V.add(V.add(V.mul(DROOP_DIR, 190 * DEG * p.trunk), V.mul(RIGHT0, p.tilt)), sway);
+      // leaning back: a gentle arc back along the whole stem (no hook), the head looking up
+      const bendVec = V.add(V.add(V.add(V.mul(DROOP_DIR, 190 * DEG * p.trunk), V.mul(BACK_DIR, 40 * DEG * rec)), V.mul(RIGHT0, p.tilt)), sway);
       const bend = Math.hypot(...bendVec), bdir = bend > 1e-6 ? V.mul(bendVec, 1 / bend) : RIGHT0;
       const lean = Math.abs(p.tilt) / MAX_TILT;
       const pw = 1.35 + 2.2 * (p.trunk / (p.trunk + lean + 1e-6)) * Math.min(1, p.trunk * 1.5);
@@ -673,12 +1028,15 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       // head: forward head tips it forward on a short neck
       const nod = 85 * DEG * p.head;
       const fwd = V.norm(V.sub(NOD_DIR, V.mul(T, V.dot(NOD_DIR, T))));
-      const axis = V.norm(V.add(V.mul(T, Math.cos(nod)), V.mul(fwd, Math.sin(nod))));
+      let axis = V.norm(V.add(V.mul(T, Math.cos(nod)), V.mul(fwd, Math.sin(nod))));
+      if (rec > 0){
+        const back = V.norm(V.sub(BACK_DIR, V.mul(axis, V.dot(BACK_DIR, axis)))), up = 35 * DEG * rec;
+        axis = V.norm(V.add(V.mul(axis, Math.cos(up)), V.mul(back, Math.sin(up))));
+      }
       const neck = V.add(pos, V.mul(V.norm(V.add(T, axis)), 0.12 * p.head * (R / 0.55)));
       const centre = V.add(neck, V.mul(axis, 0.05 * R / 0.55));
       if (!extra.noStem){
         // keep the plant in frame: drift halfway toward centring the head
-        offX += ((pc.width / 2 - (cam.project(centre)[0] - offX)) * 0.5 - offX) * (snap ? 1 : 0.08);
         const s1 = V.norm(V.cross(T, [0,0,1])), s2 = V.norm(V.cross(T, s1));
         for (let k = 0; k < 5; k++){
           const ang = k / 5 * 6.2832, off = V.add(V.mul(s1, Math.cos(ang) * 0.012), V.mul(s2, Math.sin(ang) * 0.012));
@@ -693,7 +1051,8 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
         drift: extra.drift ?? p.stack, lift: extra.lift || 0, wind: extra.wind || 0, alpha,
       };
       if (!branch){
-        globe(centre, axis, R, 20 + 5 * U, 0, { ...o, fil: 8, dotR: 0.9 }, t);
+        if (view.surface === 2) returnGlobe(centre, axis, R, extra.home ?? S.homeShown, { ...o, fil: 8, dotR: 0.9 }, t);
+        else globe(centre, axis, R, 20 + 5 * U, 0, { ...o, fil: 8, dotR: 0.9 }, t);
         return;
       }
       // branching: every 20-min cluster is its own stalk with a small seed head
@@ -715,6 +1074,32 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       }
     }
 
+    // The box (in unfitted screen space) that holds the plant at growth U in every pose at full strength.
+    const ENV_POSES = [{}, { trunk:1, stack:0.5 }, { recline:1, stack:0.5 }, { head:1, stack:0.7 }, { shoulder:1 },
+      { trunk:0.6, head:0.6, stack:1 }, { tilt:MAX_TILT }, { tilt:-MAX_TILT }, { tilt:MAX_TILT, head:1 }, { tilt:-MAX_TILT, trunk:1 },
+      { tilt:MAX_TILT, recline:1 }, { stack:1 }];
+    function envelope(U, branch){
+      const W = pc.width, H = pc.height;
+      if (env && env.W === W && env.H === H && env.branch === branch && Math.abs(env.U - U) < 0.02) return env.b;
+      const keep = [fitZ, fitX, fitY]; fitZ = 1; fitX = fitY = 0;
+      box = [Infinity, -Infinity, Infinity, -Infinity]; measuring = true;
+      for (const da of [-0.5, -0.25, 0, 0.25, 0.5]){
+        cam = makeCamera(BASE_AZ + (view.spin ? da : 0));
+        for (const q of ENV_POSES) for (const hm of view.surface === 2 ? [0, SEEDS] : [null]){
+          const p = { trunk:0, recline:0, stack:0, head:0, shoulder:0, tilt:0, ...q };
+          if (view.surface !== 2) { p.trunk = Math.max(p.trunk, p.recline); p.recline = 0; }
+          plant(U, p, 0, branch, hm === null ? {} : { home: hm });
+        }
+        if (!view.spin) break;
+      }
+      const foot = cam.project([0, 0, 0])[1];   // the stem's foot (on the sway axis, so the same for every sway angle)
+      const b = box; box = null; measuring = false; [fitZ, fitX, fitY] = keep;
+      const padX = 0.06 * (b[1] - b[0]), padY = 0.06 * (b[3] - b[2]);   // margin, so seed bob never trips the safety
+      b[0] -= padX; b[1] += padX; b[2] -= padY; b[3] += padY;
+      env = { U, W, H, branch, b, foot };
+      return b;
+    }
+
     function draw(tReal){
       resize();
       px = Math.min(pc.width, pc.height) / 300;
@@ -722,17 +1107,32 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, pc.width, pc.height);
       ctx.globalCompositeOperation = 'lighter';
+      const branch = view.surface === 3, U = units();
+      const e = envelope(U, branch);
       cam = makeCamera(BASE_AZ + (view.spin ? Math.sin(tReal * 0.05) * 0.5 : 0));
-      const branch = view.surface === 3;
-      const p = { trunk:sm.trunk, stack:sm.stack, head:sm.head, shoulder:sm.shoulder, tilt:sm.tilt };
+      const p = { trunk:sm.trunk, recline:view.surface === 2 ? sm.recline : 0, stack:sm.stack, head:sm.head, shoulder:sm.shoulder, tilt:sm.tilt };
       box = [Infinity, -Infinity, Infinity, -Infinity];
-      plant(units(), p, tReal, branch);
+      plant(U, p, tReal, branch);
       const b = box; box = null;
-      if (b[1] > b[0] && b[3] > b[2]) {       // Posture Buddy: ease the framing toward this frame's plant
-        const W = pc.width, H = pc.height, s = PFIT * Math.min(W / (b[1] - b[0]), H / (b[3] - b[2]));
-        const wantX = -((b[0] + b[1]) / 2 - W / 2 - fitX) * s, wantY = -((b[2] + b[3]) / 2 - H / 2 - fitY) * s;
+      if (e[1] > e[0] && e[3] > e[2]) {       // Posture Buddy: ease the framing toward the envelope
+        const W = pc.width, H = pc.height;
+        // safety: anything this frame draws outside the envelope (in unfitted space) widens it
+        const u = [...e];
+        if (b[1] > b[0]) {
+          const un = (v, c, o) => c + (v - c - o) / fitZ;
+          u[0] = Math.min(u[0], un(b[0], W/2, fitX)); u[1] = Math.max(u[1], un(b[1], W/2, fitX));
+          u[2] = Math.min(u[2], un(b[2], H/2, fitY)); u[3] = Math.max(u[3], un(b[3], H/2, fitY));
+        }
+        const z0 = PFIT * Math.min(W / (u[1] - u[0]), H / (u[3] - u[2]));
+        const wantX = -((u[0] + u[1]) / 2 - W / 2) * z0, wantY0 = -((u[2] + u[3]) / 2 - H / 2) * z0;
+        // scale up about the stem's foot, so the foot stays where the envelope fit put it, but never so far that the
+        // envelope (every pose, every seed) would leave the screen
+        const fx = W / 2 + wantX, fys = H / 2 + wantY0 + z0 * (env.foot - H / 2), m = 0.02 * Math.min(W, H);
+        const lim = [(fys - m) / Math.max(1e-6, env.foot - u[2]), (H - m - fys) / Math.max(1e-6, u[3] - env.foot),
+                     (fx - m) / Math.max(1e-6, W / 2 - u[0]), (W - m - fx) / Math.max(1e-6, u[1] - W / 2)];
+        const z = Math.max(z0, Math.min(z0 * PLANT_SCALE, ...lim)), fy = env.foot - H / 2, wantY = wantY0 + (z0 - z) * fy;
         const k = snap || fitT === null ? 1 : 1 - Math.exp(-Math.min(0.2, Math.max(0, tReal - fitT)) / PFIT_EASE);
-        fitZ = clamp(fitZ + (fitZ * s - fitZ) * k, 0.2, 12); fitX += (wantX - fitX) * k; fitY += (wantY - fitY) * k;
+        fitZ = clamp(fitZ + (z - fitZ) * k, 0.2, 12); fitX += (wantX - fitX) * k; fitY += (wantY - fitY) * k;
         fitT = tReal;
       }
       snap = false;
@@ -744,15 +1144,15 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     }
     return {
       draw, units,
-      startBlow(){ blow = { U: units(), t: 0 }; },
+      startBlow(){ if (view.surface !== 2) blow = { U: units(), t: 0 }; },
       tick(dt){ if (blow){ blow.t += dt; if (blow.t > BLOW_SECONDS) blow = null; } },
-      resnap(){ snap = true; fitT = null; },
+      resnap(){ snap = true; fitT = null; env = null; },
     };
   })();
 
   // Posture Buddy: forget the eased framing, so the next frame frames the form at once (stills, presets).
   const refit = () => { fit.focal = fit.y = fit.t = null; Plant.resnap(); };
-  return { input, sm, S, mo, view, advance, realTick, settleMotion, spawnBall, drawMetaball: draw, Plant, gl, refit };
+  return { input, sm, S, mo, view, advance, realTick, settleMotion, spawnBall, drawMetaball: draw, Plant, gl, refit, nextWorkMorning, DAYS };
 }
 
 // ---- Posture Buddy visual ----
@@ -769,17 +1169,25 @@ export function toEma(s) {
     head: toScore(s.head),
     shoulder: toScore(Math.max(s.protraction, (s.elevL + s.elevR) / 2)),
     present: s.confidence > 0.5,
+    // the raw parameters, for the metaballs (used as the jello blob uses them)
+    rTrunk: s.trunk, rLat: s.lateral, rHead: s.head, rProt: s.protraction, rElevL: s.elevL, rElevR: s.elevR,
+    roll: s.headRoll || 0, stilt: s.shoulderTilt || 0, wellbeing: s.wellbeing ?? 0.9,
   };
 }
 
-const SURFACE = { liquid: 1, contour: 0, dandelion: 2, branching: 3 };
+const SURFACE = { liquid: 1, grain: 1, contour: 0, dandelion: 2, branching: 3 };
 
 export class EmaVisual {
   // surface: "liquid" | "contour" | "dandelion" | "branching"
-  constructor(container, { surface = "liquid", maxPixels = 300_000 } = {}) {
+  // maxPixels caps the drawing buffer. The metaballs draw sharp (up to 2.4 MP, the screen's pixel ratio up to 2) and
+  // step their resolution down and back up to hold a smooth frame rate (adapt below); the dandelion keeps its cap.
+  constructor(container, { surface = "liquid", maxPixels } = {}) {
     this.container = container;
-    this.maxPixels = maxPixels;
-    this.view = { mode: 0, colA: [1, 1, 1], colB: [0.31, 0.70, 1], led: false, spin: true, sp: 0.055, surface: SURFACE[surface], focal: 1.9 };
+    this.maxPixels = maxPixels ?? (SURFACE[surface] >= 2 ? 300_000 : 2_400_000);
+    this.adapt = { scale: 1, acc: 0, n: 0 };
+    this.view = { mode: 0, colA: [1, 1, 1], colB: [0.31, 0.70, 1], led: false, spin: true, sp: 0.055, surface: SURFACE[surface], grain: surface === "grain" ? 1 : 0, focal: 1.9 };
+    // single dandelion: green stem grading to glowing whitish-yellow seeds (the Moss colours from the ema-visualization repo)
+    if (surface === "dandelion") Object.assign(this.view, { mode: 2, colA: [0x1f / 255, 0xa3 / 255, 0x6a / 255], colB: [0xe9 / 255, 1, 0xb8 / 255] });
     this.plant = this.view.surface >= 2;
     const canvas = () => Object.assign(document.createElement("canvas"), { style: "position:absolute; inset:0; width:100%; height:100%; display:block; background:#000" });
     this.glCanvas = canvas(); this.pcCanvas = canvas();
@@ -798,11 +1206,36 @@ export class EmaVisual {
   resize() {
     const { clientWidth: w, clientHeight: h } = this.container;
     if (!w || !h) return;
-    const q = Math.min(devicePixelRatio || 1, this.plant ? 2 : 1.5, Math.sqrt(this.maxPixels / (w * h)));
+    const q = Math.min(devicePixelRatio || 1, 2, Math.sqrt(this.maxPixels / (w * h))) * (this.plant ? 1 : this.adapt.scale);
     for (const c of [this.glCanvas, this.pcCanvas]) { c.width = Math.round(w * q); c.height = Math.round(h * q); }
   }
 
+  // Metaballs: every 2 s, if frames are slower than ~45 fps, draw at 85% of the resolution; if faster than ~57 fps,
+  // go back up (never above the cap). Slow steps, so the picture doesn't visibly pump.
+  #adaptRes(dt) {
+    if (this.plant || !(dt > 0) || dt > 0.5) return;   // skip pauses (hidden window)
+    const a = this.adapt;
+    a.acc += dt; a.n++;
+    if (a.acc < 2) return;
+    const frame = a.acc / a.n;
+    a.acc = 0; a.n = 0;
+    const next = frame > 1 / 45 ? Math.max(0.35, a.scale * 0.85) : frame < 1 / 57 ? Math.min(1, a.scale / 0.9) : a.scale;
+    if (Math.abs(next - a.scale) > 1e-3) { a.scale = next; this.resize(); }
+  }
+
   setTarget(s) { Object.assign(this.ema.input, toEma(s)); }
+
+  // Simulator (main.js): extra desk time on top of real time, the next workday morning, and where the day stands.
+  advanceDesk(sec) { if (sec > 0) this.ema.advance(sec); }
+  nextDay() { const S = this.ema.S; this.ema.advance(this.ema.nextWorkMorning(S.clock) - S.clock, true); }
+  deskInfo() {
+    const S = this.ema.S, t = S.clock % 86400 + 4 * 3600;   // clock 0 = Monday 04:00
+    const day = this.ema.DAYS[Math.floor(S.clock / 86400) % 7];
+    const hh = Math.floor(t / 3600) % 24, mm = Math.floor(t % 3600 / 60);
+    return { todaySec: S.presentToday, when: `${day} ${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`,
+             detail: this.view.surface === 2 ? `seeds home ${S.home.toFixed(1)} / 48`
+               : `${S.todayCount} metaball${S.todayCount === 1 ? "" : "s"} today · core from earlier days ${Math.round(S.bank)} metaball${Math.round(S.bank) === 1 ? "" : "s"}` };
+  }
 
   step(dt, time) {
     dt = Math.min(dt, 0.1);
@@ -812,7 +1245,12 @@ export class EmaVisual {
   }
 
   #draw(e) { this.plant ? e.Plant.draw(this.time) : e.drawMetaball(this.time); }
-  render() { this.#draw(this.ema); }
+  render() {
+    const now = performance.now();
+    if (this._lastRender) this.#adaptRes((now - this._lastRender) / 1000);   // only frames actually drawn count
+    this._lastRender = now;
+    this.#draw(this.ema);
+  }
 
   // For stills (docs/shots.html): jump straight to the current scores.
   settle() {

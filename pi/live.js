@@ -9,14 +9,15 @@ import * as THREE from "three";
 import { VISUALS } from "./src/visuals.js";
 
 // Order shared with the app (src/display.js BLE_VISUALS / BLE_FLIPS): the settings message carries indexes.
-const NAMES = ["ema-liquid", "ema-contour", "ema-dandelion", "ema-branching", "blob"];
+// Never reorder, only append: index 1 ("ema-contour") is retired and falls back to the liquid metaball.
+const NAMES = ["ema-liquid", "ema-contour", "ema-dandelion", "ema-branching", "blob", "ema-grain"];
 const FLIPS = ["none", "v", "h", "both"];
 // Posture message: 10 x int16 LE. These eight are scaled by 1000, the two angles (degrees) by 100.
 const MILLI = ["trunk", "lateral", "head", "protraction", "elevL", "elevR", "wellbeing", "confidence"];
 const CENTI = ["headRoll", "shoulderTilt"];
 
 const LONG = [1920, 1600, 1280, 1120, 960, 800, 720, 640, 560, 480, 400, 360, 320];   // long side, in pixels
-const START = { blob: 400, "ema-liquid": 480, "ema-contour": 480, "ema-dandelion": 960, "ema-branching": 960 };
+const START = { blob: 400, "ema-liquid": 480, "ema-grain": 480, "ema-dandelion": 960, "ema-branching": 960 };
 const FILL = 0.85, IN_TAU = 2.5;   // as src/display.js: 7.5% margin to every edge; moving in again is slow
 
 const POST_VS = `#version 300 es
@@ -84,7 +85,8 @@ export function createLive({ onStats }) {
   // Switches visual. The new one draws its first frame (which compiles its shaders: up to ~20 s on the Pi the first
   // time, then cached by Chromium) before it replaces the old one, so the screen never goes black meanwhile.
   async function load(n) {
-    if (!VISUALS[n] || n === name) return;
+    if (!VISUALS[n]) n = "ema-liquid";   // a retired or unknown visual (e.g. ema-contour from an older app): show the default
+    if (n === name) return;
     name = n;
     const token = loading = Symbol();
     let Visual;

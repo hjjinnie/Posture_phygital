@@ -9,7 +9,7 @@ const ema = surface => () => import("./ema.js").then(m => class extends m.EmaVis
 });
 export const VISUALS = {
   "ema-liquid": { label: "EMA: liquid metaball", load: ema("liquid") },
-  "ema-contour": { label: "EMA: contour metaball", load: ema("contour") },
+  "ema-grain": { label: "EMA: particle metaball", load: ema("grain") },
   "ema-dandelion": { label: "EMA: dandelion", load: ema("dandelion") },
   "ema-branching": { label: "EMA: branching dandelion", load: ema("branching") },
   blob: { label: "Jello blob", load: () => import("./blob.js").then(m => m.JelloBlob) },

@@ -14,7 +14,7 @@ Each grid shows the same six states: upright, slumped, forward head, leaning rig
 
 The EMA (Embodied Mindful Aesthetics) visuals are by Jihoon Park, from
 [jihoonpark-mde/ema-visualization](https://github.com/jihoonpark-mde/ema-visualization) (private), ported into
-`src/ema.js` with their rendering, motion and desk-time model unchanged. Each comes in two styles: liquid or contour-line
+`src/ema.js` with their rendering, motion and desk-time model unchanged. Each comes in two styles: liquid or particle
 metaball, and single or branching dandelion. Their desk-time model adds a metaball (or seed cluster) for every 20 minutes
 at the desk; in this app the camera frames the form as it is now, so it fills the screen from the first minute.
 
@@ -34,7 +34,7 @@ Camera frames stay in the browser. The MediaPipe library does send usage metrics
 Pick a visual from the **Visual** dropdown (EMA liquid metaball by default); the external screen follows the choice, and
 it's remembered.
 
-URL options: `?visual=ema-liquid|ema-contour|ema-dandelion|ema-branching|blob`, `?model=lite|full|heavy` (lite is the default; heavy is more accurate but slower, and calibration is kept per model), `?hz=15` (inference rate), `?studymin=22` (study session length, shorten for a dry run),
+URL options: `?visual=ema-liquid|ema-grain|ema-dandelion|ema-branching|blob`, `?model=lite|full|heavy` (lite is the default; heavy is more accurate but slower, and calibration is kept per model), `?hz=15` (inference rate), `?studymin=22` (study session length, shorten for a dry run),
 `?src=front-man&autocal=1` (run on a test photo instead of the webcam),
 `?display=pi|esp32`, `?pi=10.12.194.1` (the Pi's address), `?connect=1` (connect to the Pi on load), `?dispfps=30`,
 `?mainfps=30` (this window's frame rate while streaming), `?flip=none|v|h|both` (stream orientation), `?zoom=1.5` (a fixed framing for the external screen instead of the automatic one).
@@ -47,8 +47,8 @@ every other app while you work (Chrome's Document Picture-in-Picture, Chrome or 
 it. Drag it by its title bar; keep the companion tab open (it runs the camera). **Start camera → Calibrate → participant
 ID → Active/Passive → Start session**; the blob floats as the session starts.
 
-- **Active:** the blob mirrors posture. A score above 90 for 5 minutes makes it happier (bigger smile, hops, leaf
-  sprouts, growing until 15 minutes); below 75 for 5 minutes makes it distressed (frown, shiver, sweat). A dip of up to
+- **Active:** the blob mirrors posture. A score above 90 for 5 minutes makes it happier (bigger smile, hops,
+  growing until 15 minutes); below 75 for 5 minutes makes it distressed (frown, shiver, sweat). A dip of up to
   20 s doesn't break a run. **Passive:** the blob is alive but doesn't react, and no score is shown.
 - **Movement breaks** every N minutes (25 by default, 0 = off): the blob circles and asks to move. **Start break**
   counts down 30 seconds while the blob circles along; or **Snooze** (5 min). A break is asked for at most 3 times, the
@@ -117,7 +117,7 @@ project are in `wrangler.toml`.
 | `src/study.js` | study sessions: landmark recording, re-scoring recordings against a calibration, CSV and summary output |
 | `data/` | study recordings and results, one folder per participant (not in git) |
 | `src/visuals.js` | registry of visuals for the **Visual** dropdown; only the selected one is loaded |
-| `src/ema.js` | EMA visuals (liquid/contour metaball, single/branching dandelion), by Jihoon Park; framed to the form's current size |
+| `src/ema.js` | EMA visuals (liquid/particle metaball, single/branching dandelion), by Jihoon Park; framed to the form's current size |
 | `src/blob.js` | raymarched jello blob (same `setTarget` contract); main view capped at 0.3 MP to keep it fast |
 | `src/display.js` | renders the selected visual's view for an external screen and streams it as JPEG frames: WebSocket to the Pi, or Web Serial to the ESP32 |
 | `src/main.js` | camera, calibration, inference timer, UI |
@@ -296,6 +296,7 @@ The SPI clock is 80 MHz. If the image shows noise or wrong colours, set `SPI_HZ`
 | Forward head | ear-above-shoulder height ÷ shoulder width shrinks; head grows relative to shoulders; 3D ear-vs-shoulder depth | pinched at the waist | head tips forward | top lobe swells and droops, turns amber; head roll tilts the face |
 | Shoulders protracted / raised | 3D shoulder span narrows; shoulders rise relative to ears | frosted and milky | folds into a bud | droplets bud off and rise above it, turns pink |
 | Sustained posture (45 s average) | — | — | — | floating and smiling → sinks, sags, goes dull, frowns |
+| Time at the desk (not a posture) | someone in view | a new metaball every 20 min | a new seed cluster every 20 min | a leaf sprout every 20 min (6 by 2 h), each growing with health, up to 1.5× the blob |
 
 Severities are relative to your calibration, not absolute angles; [docs/METRICS.md](docs/METRICS.md) explains each one.
 Thresholds are in `TOLERANCE` in `src/posture.js`.
