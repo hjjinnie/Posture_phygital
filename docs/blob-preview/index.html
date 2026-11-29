@@ -1,0 +1,108 @@
+<!doctype html>
+<!-- Jello blob preview: today's src/blob.js vs the proposed copy (blob_proposed.js). Sprouts that grow with health,
+     up to 1.5x the blob's size. Preview only: the app is unchanged. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jello blob preview</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
+} }
+</script>
+<style>
+  html, body { margin: 0; background: #0b0e11; }
+  #out { display: block; }
+  .stage { position: fixed; left: 0; top: 0; width: 240px; height: 240px; visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="out"></canvas>
+<div class="stage" id="s1"></div><div class="stage" id="s2"></div>
+<script type="module">
+import * as THREE from "three";
+import { JelloBlob as Today } from "../../src/blob.js";
+import { JelloBlob as Proposed } from "./blob_proposed.js";
+
+const BASE = { trunk: 0, lateral: 0, head: 0, headRoll: 0, shoulderTilt: 0, protraction: 0, elevL: 0, elevR: 0, wellbeing: 0.9, confidence: 1 };
+const W = 240, SS = 2, LW = 210, GAP = 14, TOP = 70, HEAD = 28, SEC = 46;
+const COLS = [["20 min · 1 sprout", 23], ["1 h · 3 sprouts", 63], ["2 h · 6 sprouts", 123], ["3 h", 180]];
+const ROWS = [["Today (app now)", "health 90", "today", 0.9], ["Proposed", "health 90 · full speed", "prop", 0.9],
+              ["Proposed", "health 70 · half speed", "prop", 0.7], ["Proposed", "health 50 · no growth", "prop", 0.5]];
+const rows = ROWS.length + 2;
+const out = document.getElementById("out");
+const H = TOP + 3 * (SEC + HEAD + 8) + rows * (W + GAP) + 10;
+out.width = (LW + 4 * (W + GAP)) * SS; out.height = H * SS;
+Object.assign(out.style, { width: `${out.width / SS}px`, height: `${H}px` });
+const g = out.getContext("2d");
+g.scale(SS, SS);
+g.fillStyle = "#0b0e11"; g.fillRect(0, 0, out.width, out.height);
+const text = (t, x, y, font, color, align = "left") => { g.font = font; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); };
+const F = (w, s) => `${w} ${s}px -apple-system, system-ui, sans-serif`;
+text("JELLO BLOB · SPROUTS GROW WITH HEALTH · PREVIEW", 24, 32, F(600, 15), "#e8eef5");
+text("Today’s blob (src/blob.js) next to the proposed version (a preview copy). Dashed ring: the 1.5× limit. The app itself is unchanged.", 24, 54, F(400, 13), "#7d8794");
+
+const make = (Cls, id) => { const v = new Cls(document.getElementById(id), { pixelRatio: SS, maxPixels: Infinity }); v.renderer.setPixelRatio(SS); v.resize(); return v; };
+const vis = { today: make(Today, "s1"), prop: make(Proposed, "s2") };
+// the 1.5x limit: a ring of 1.5 resting blob radii around the head's centre, facing the camera
+const ringPts = Array.from({ length: 96 }, (_, i) => new THREE.Vector3(Math.cos(i / 96 * 2 * Math.PI), Math.sin(i / 96 * 2 * Math.PI), 0).multiplyScalar(1.5 * 0.62));
+const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(ringPts), new THREE.LineDashedMaterial({ color: 0xb8913a, dashSize: 0.03, gapSize: 0.03, transparent: true, opacity: 0.7 }));
+ring.computeLineDistances();
+vis.prop.scene.add(ring);
+
+function headTop(v) { const sp = v.u.uSpine.value[4], c = v.u.uCenter.value, sq = v.u.uSquash.value; return c.y + (sp.y - c.y) * sq + sp.w * sq; }
+// health: as the sprouts grew; later: health afterwards (grown first, then health drops)
+function shot(v, health, deskMin, cam, x, y, later) {
+  v.controls.minDistance = 0.5;
+  v.setTarget({ ...BASE, wellbeing: health });
+  v.setDeskTime(deskMin);
+  if (later != null) v.setTarget({ ...BASE, wellbeing: later });
+  const place = () => {
+    const top = headTop(v);
+    v.controls.target.set(0, top + cam.dy, 0); v.camera.position.set(0, top + cam.up, cam.dist);
+    v.controls.update();
+  };
+  place();
+  v.settle(8, 6);
+  place();
+  if (v === vis.prop) {   // head centre, squashed about the blob's centre as the shader does
+    const sp = v.u.uSpine.value[4], c = v.u.uCenter.value, sq = v.u.uSquash.value;
+    ring.position.set(c.x + (sp.x - c.x) / Math.sqrt(sq), c.y + (sp.y - c.y) * sq, c.z + (sp.z - c.z) / Math.sqrt(sq));
+    ring.lookAt(v.camera.position);
+  }
+  v.render();
+  g.drawImage(v.renderer.domElement, x, y, W, W);
+  g.strokeStyle = "#2a2f36"; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, W - 1, W - 1);
+}
+const cx = c => LW + c * (W + GAP);
+let y = TOP;
+function section(title, note, cols) {
+  y += 8;
+  text(title, 24, y + 18, F(600, 14), "#e8eef5");
+  text(note, 24, y + 38, F(400, 12), "#7d8794");
+  y += SEC;
+  cols.forEach(([label], c) => text(label.toUpperCase(), cx(c) + W / 2, y + 16, F(600, 11), "#e8eef5", "center"));
+  y += HEAD;
+}
+function label(a, b) { text(a, 24, y + W / 2 - 4, F(600, 13), a === "Proposed" ? "#f0c060" : "#e8eef5"); text(b, 24, y + W / 2 + 14, F(400, 12), "#7d8794"); }
+const WIDE = { dy: 0.02, up: 0.55, dist: 3.6 }, NEAR = { dy: 0.2, up: 0.42, dist: 2.0 };
+
+section("Sprouts by desk time and health (slow)", "One new sprout per 20 min. Each starts as a seedling and grows with health: fully grown after 1 h at 90+, slower below, not at all at 50 and under. Final heights random, 60–100 % of the limit.", COLS);
+for (const [a, b, k, health] of ROWS) {
+  label(a, b);
+  COLS.forEach(([, min], c) => shot(vis[k], health, min, WIDE, cx(c), y));
+  y += W + GAP;
+}
+section("Grown, then health drops", "Grown for 3 h at health 90, then health falls: they don't shrink, they wither (unchanged from before).", [["health 90", 0], ["drops to 70", 0], ["drops to 55", 0], ["drops to 30", 0]]);
+label("Proposed", "3 h grown at 90");
+[0.9, 0.7, 0.55, 0.3].forEach((later, c) => shot(vis.prop, 0.9, 180, WIDE, cx(c), y, later));
+y += W + GAP;
+section("Close-up", "Up close, at health 90.", [["seedlings · 25 min", 0], ["growing · 1 h", 0], ["mixed · 2 h", 0], ["all grown · 3 h", 0]]);
+label("Proposed", "health 90");
+[25, 63, 123, 180].forEach((min, c) => shot(vis.prop, 0.9, min, NEAR, cx(c), y));
+y += W + GAP;
+document.title = "done";
+</script>
+</body>
+</html>

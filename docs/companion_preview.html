@@ -1,0 +1,94 @@
+<!doctype html>
+<!-- Companion-page check: the floating window (170 x 210, as chrome.html opens it) for the jello blob and the EMA visuals,
+     in the states the companion page shows. Draft for docs/ema-companion-spec.md. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Companion preview</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
+} }
+</script>
+<style>
+  html, body { margin: 0; background: #0b0e11; }
+  #out { display: block; }
+  #stage { position: fixed; left: 0; top: 0; width: 170px; height: 160px; visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="out"></canvas>
+<div id="stage"></div>
+<script type="module">
+import { VISUALS } from "../src/visuals.js";
+
+const BASE = { trunk: 0, lateral: 0, head: 0, headRoll: 0, shoulderTilt: 0, protraction: 0, elevL: 0, elevR: 0, wellbeing: 0.92, confidence: 1 };
+const SLUMP = { trunk: 0.7, head: 0.5, protraction: 0.45, wellbeing: 0.35 };
+// [label, detail, posture, joy, distress, score shown under the visual]
+const ROWS = [
+  ["Upright", "live score high", {}, 0, 0, 94],
+  ["Slumped", "live score low", SLUMP, 0, 0, 48],
+  ["Good posture held", "score > 90 for 15 min (reward)", {}, 1, 0, 94],
+  ["Poor posture held", "score < 75 for 15 min (distress)", SLUMP, 0, 1, 48],
+];
+const COLS = [["blob", "Jello blob (now)"], ["ema-liquid", "Liquid metaball"], ["ema-dandelion", "Single dandelion"], ["ema-branching", "Branching"]];
+const BG = "#101418", W = 170, SH = 160, UH = 50, H = SH + UH, SS = 2;   // card size, as the floating window
+const LW = 200, TOP = 92, GAP = 22, HEAD = 34;
+const S = n => n * SS;
+
+const out = document.getElementById("out");
+out.width = S(LW + COLS.length * (W + GAP)); out.height = S(TOP + HEAD + ROWS.length * (H + GAP));
+Object.assign(out.style, { width: `${out.width / SS}px`, height: `${out.height / SS}px` });
+const g = out.getContext("2d");
+g.scale(SS, SS);
+g.fillStyle = "#0b0e11"; g.fillRect(0, 0, out.width, out.height);
+const text = (t, x, y, font, color, align = "left") => { g.font = font; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); };
+text("EMA COMPANION · FLOATING WINDOW CHECK", 24, 34, "600 15px -apple-system, system-ui, sans-serif", "#e8eef5");
+text("Actual size of the always-on-top window (170 × 210). EMA visuals one hour into a session (3 metaballs / seed clusters). Scores are illustrative.", 24, 56, "13px -apple-system, system-ui, sans-serif", "#7d8794");
+text("Rows 3–4: the blob already has a reward and a distress look; the EMA visuals don't yet (marked “not designed”).", 24, 74, "13px -apple-system, system-ui, sans-serif", "#7d8794");
+
+const cx = c => LW + c * (W + GAP), ry = r => TOP + HEAD + r * (H + GAP);
+COLS.forEach(([, name], c) => text(name.toUpperCase(), cx(c) + W / 2, TOP + 18, "600 11px -apple-system, system-ui, sans-serif", "#e8eef5", "center"));
+ROWS.forEach(([label, detail], r) => { text(label, 24, ry(r) + 90, "600 13px -apple-system, system-ui, sans-serif", "#e8eef5"); text(detail, 24, ry(r) + 108, "12px -apple-system, system-ui, sans-serif", "#7d8794"); });
+
+const stage = document.getElementById("stage");
+for (const [c, [key]] of COLS.entries()) {
+  const Visual = await VISUALS[key].load();
+  const v = new Visual(stage, { pixelRatio: SS, maxPixels: Infinity });
+  const blob = key === "blob";
+  if (blob) {   // the companion page's framing (src/companion.js)
+    v.scene.background.set(BG); v.scene.fog.color.set(BG);
+    v.ground.visible = false; v.bodyShadow.visible = false; v.dropShadows.forEach(m => (m.visible = false));
+    v.controls.enabled = false;
+    v.controls.target.set(0, 1.5, 0); v.camera.position.set(0, 1.85, 4.0);
+  } else {
+    for (let i = 0; i < 3; i++) v.ema.spawnBall();
+    for (const b of v.ema.S.balls) b.grow = 1;
+  }
+  v.renderer.setPixelRatio?.(SS); v.resize();
+  for (const [r, [, , s, joy, distress, score]] of ROWS.entries()) {
+    v.setTarget({ ...BASE, ...s });
+    if (blob) {
+      v.setMood(joy, distress);
+      for (const sp of Object.values(v.s)) { sp.x = sp.target; sp.v = 0; }
+      for (let i = 0; i < 90; i++) v.step(1 / 60, 2 + i / 60);
+      v.render();
+    } else v.settle();
+    const x = cx(c), y = ry(r);
+    g.fillStyle = BG; g.fillRect(x, y, W, H);
+    g.drawImage(v.renderer.domElement, x, y, W, SH);
+    text(String(score), x + W / 2, y + SH + 34, "700 26px -apple-system, system-ui, sans-serif", score >= 90 ? "#6fd39a" : score >= 75 ? "#f0c060" : "#f07a6a", "center");
+    g.strokeStyle = "#2a2f36"; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, W - 1, H - 1);
+    if (!blob && (joy || distress)) {
+      g.setLineDash([5, 4]); g.strokeStyle = "#f0c060"; g.strokeRect(x + 3.5, y + 3.5, W - 7, SH - 7); g.setLineDash([]);
+      g.fillStyle = "rgba(11,14,17,.75)"; g.fillRect(x + 4, y + 6, W - 8, 20);
+      text("not designed", x + W / 2, y + 20, "600 11px -apple-system, system-ui, sans-serif", "#f0c060", "center");
+    }
+  }
+  v.dispose();
+}
+document.title = "done";
+</script>
+</body>
+</html>

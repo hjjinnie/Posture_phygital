@@ -1,0 +1,99 @@
+<!doctype html>
+<!-- Metaballs, health over time: today's src/ema.js vs the proposed copy (ema_proposed.js). Liquid (default): poor
+     health ripples the skin with simplex-noise turbulence instead of dimming. ?surface=grain: the particle turns from
+     wet sand to dry sand (blurrier, scattering grains) instead of dimming. Add &live=1 to watch the proposed row move.
+     Preview only: the app is unchanged. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Metaball health preview</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
+} }
+</script>
+<style>
+  html, body { margin: 0; background: #0b0e11; }
+  #out { display: block; }
+  .stage { position: fixed; left: 0; top: 0; width: 600px; height: 600px; visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="out"></canvas>
+<div class="stage" id="s-today"></div><div class="stage" id="s-prop"></div>
+<script type="module">
+import { EmaVisual as Today } from "../../src/ema.js";
+import { EmaVisual as Proposed } from "./ema_proposed.js";
+
+const BASE = { trunk: 0, lateral: 0, head: 0, headRoll: 0, shoulderTilt: 0, protraction: 0, elevL: 0, elevR: 0, wellbeing: 0.9, confidence: 1 };
+const COLS = [["Health 90", { wellbeing: 0.9 }], ["Health 70", { wellbeing: 0.7 }], ["Health 50", { wellbeing: 0.5 }],
+              ["Health 30", { wellbeing: 0.3 }], ["Nobody in view (health 90)", { confidence: 0 }]];
+const SURF = new URLSearchParams(location.search).get("surface") || "liquid";
+const ROWS = SURF === "grain"
+  ? [["Today (app now)", "lumpy, dims as health drops", "today"], ["Proposed", "dry sand: blurs and scatters", "prop"]]
+  : [["Today (app now)", "dims as health drops", "today"], ["Proposed", "ripples instead; no dimming", "prop"]];
+const P = 600, CROP = 190, T = 260, G = 12, LW = 200, TOP = 64, HEAD = 22;
+const make = (Cls, id) => { const v = new Cls(document.getElementById(id), { surface: SURF, maxPixels: Infinity }); v.resize(); return v; };
+const vis = { today: make(Today, "s-today"), prop: make(Proposed, "s-prop") };
+
+// one state, no desk time (only the base core), same crop as docs/metaball-preview/summary.html
+function pose(v, state, time) {
+  const S = v.ema.S;
+  v.setTarget({ ...BASE, ...state, confidence: 1 });
+  Object.assign(S, { clock: 5 * 3600, bank: 1, bankShown: 1, balls: [], todayCount: 0, presentToday: 0, nextBallIn: 20 * 60 });
+  v.setTarget({ ...BASE, ...state });
+  v.time = time;
+  v.settle();
+}
+const crop = (v, g, x, y, s) => g.drawImage(v.glCanvas, 300 - CROP, 300 - CROP, 2 * CROP, 2 * CROP, x, y, s, s);
+
+const out = document.getElementById("out");
+out.width = LW + COLS.length * (T + G); out.height = TOP + HEAD + ROWS.length * (T + G) + 8;
+const g = out.getContext("2d");
+const text = (t, x, y, w, s, c, a = "left") => { g.font = `${w} ${s}px -apple-system, system-ui, sans-serif`; g.fillStyle = c; g.textAlign = a; g.fillText(t, x, y); };
+function sheet(time, rowsToDraw = [0, 1]) {
+  for (const r of rowsToDraw) {
+    const [, , k] = ROWS[r], y = TOP + HEAD + r * (T + G);
+    COLS.forEach(([, s], c) => { pose(vis[k], s, time); crop(vis[k], g, LW + c * (T + G), y, T); });
+  }
+}
+g.fillStyle = "#0b0e11"; g.fillRect(0, 0, out.width, out.height);
+text(`${SURF === "grain" ? "PARTICLE" : "LIQUID"} METABALL · HEALTH OVER TIME · PREVIEW`, 20, 28, 600, 15, "#e8eef5");
+text(SURF === "grain"
+  ? "Proposed: good health holds together like wet sand; as health drops it blurs and loose grains scatter outward, and it no longer dims (dimming is left to nobody in view)."
+  : "Proposed: low health ripples the skin with simplex-noise turbulence (more and finer the lower it goes) and no longer dims; dimming is left to nobody in view.", 20, 48, 400, 12, "#7d8794");
+COLS.forEach(([l], c) => text(l.toUpperCase(), LW + c * (T + G) + T / 2, TOP + 14, 600, 11, "#e8eef5", "center"));
+ROWS.forEach(([a, b], r) => { const y = TOP + HEAD + r * (T + G) + T / 2; text(a, 20, y - 4, 600, 13, r ? "#f0c060" : "#e8eef5"); text(b, 20, y + 14, 400, 12, "#7d8794"); });
+sheet(12);
+
+// stills for the Google Doc: the proposed liquid at health 30 (and 50), 600 px, same crop as the other metaball cells
+window.SHOTS = {};
+for (const [key, h] of [["prop_health_30", 0.3], ["prop_health_50", 0.5]]) {
+  pose(vis.prop, { wellbeing: h }, 12);
+  const c = document.createElement("canvas"); c.width = c.height = P;
+  crop(vis.prop, c.getContext("2d"), 0, 0, P);
+  window.SHOTS[key] = c.toDataURL("image/png");
+}
+// health 50 (left) and 30 (right) side by side, each the middle half of its still (same scale)
+{
+  const both = document.createElement("canvas"); both.width = both.height = P;
+  const bg = both.getContext("2d");
+  for (const [k, key] of ["prop_health_50", "prop_health_30"].entries()) {
+    const im = new Image(); im.src = window.SHOTS[key]; await im.decode();
+    bg.drawImage(im, P / 4, 0, P / 2, P, k * P / 2, 0, P / 2, P);
+  }
+  bg.fillStyle = "#2a3038"; bg.fillRect(P / 2 - 1, 0, 2, P);
+  window.SHOTS.prop_health_50_30 = both.toDataURL("image/png");
+}
+pose(vis.prop, {}, 12);
+document.title = "done";
+
+if (new URLSearchParams(location.search).has("live")) {
+  const t0 = performance.now();
+  const loop = () => { sheet(12 + (performance.now() - t0) / 1000, [1]); requestAnimationFrame(loop); };
+  loop();
+}
+</script>
+</body>
+</html>

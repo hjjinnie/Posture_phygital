@@ -1,0 +1,81 @@
+<!doctype html>
+<!-- Liquid metaball preview: how the current src/ema.js (ema-liquid) looks by posture and by desk time. Preview only. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Metaball preview</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
+} }
+</script>
+<style>
+  html, body { margin: 0; background: #0b0e11; }
+  #out { display: block; }
+  #stage { position: fixed; left: 0; top: 0; width: 260px; height: 260px; visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="out"></canvas>
+<div id="stage"></div>
+<script type="module">
+import { VISUALS } from "../../src/visuals.js";
+
+const BASE = { trunk: 0, lateral: 0, head: 0, headRoll: 0, shoulderTilt: 0, protraction: 0, elevL: 0, elevR: 0, wellbeing: 0.9, confidence: 1 };
+const W = 260, SS = 2, GAP = 14, LX = 24, TOP = 70, HEAD = 26, SEC = 46, COLS = 4;
+const POSTURE = [
+  ["Upright", {}], ["Slumped forward", { trunk: 0.8 }], ["Leaning back", { trunk: -0.7 }], ["Forward head", { head: 0.8 }],
+  ["Leaning sideways (right)", { lateral: 0.8 }], ["Head tilted", { headRoll: 25 }], ["Shoulders raised", { elevL: 0.7, elevR: 0.7 }], ["Shoulders rolled forward", { protraction: 0.7 }],
+  ["One shoulder raised (left)", { elevL: 0.8 }], ["Poor ear–shoulder–hip", { trunk: 0.5, head: 0.6 }], ["Low health (30)", { wellbeing: 0.3 }], ["Nobody in view", { confidence: 0 }],
+];
+const DESK = [
+  ["20 min · 1 metaball", 23 * 60, 0], ["1 h · 3", 63 * 60, 0], ["2 h · 6", 123 * 60, 0], ["8 h · 24", 8 * 3600 + 60, 0],
+  ["Next morning (core = day 1)", 0, 25], ["Friday morning (core = 4 days)", 0, 97], ["Friday · 2 h", 123 * 60, 97], ["2 h, poor ear–shoulder–hip", 123 * 60, 0, { trunk: 0.5, head: 0.6 }],
+];
+const rows = Math.ceil(POSTURE.length / COLS) + Math.ceil(DESK.length / COLS);
+const out = document.getElementById("out");
+const H = TOP + 2 * (SEC + 8) + rows * (W + HEAD + GAP) + 10;
+out.width = (LX + COLS * (W + GAP)) * SS; out.height = H * SS;
+Object.assign(out.style, { width: `${out.width / SS}px`, height: `${H}px` });
+const g = out.getContext("2d");
+g.scale(SS, SS);
+g.fillStyle = "#0b0e11"; g.fillRect(0, 0, out.width, out.height);
+const text = (t, x, y, font, color, align = "left") => { g.font = font; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); };
+const F = (w, s) => `${w} ${s}px -apple-system, system-ui, sans-serif`;
+text("LIQUID METABALL · CURRENT VERSION · PREVIEW", LX, 32, F(600, 15), "#e8eef5");
+text("How src/ema.js (EMA: liquid metaball) looks today, by posture and by desk time. Nothing changed.", LX, 54, F(400, 13), "#7d8794");
+
+const Visual = await VISUALS["ema-liquid"].load();
+const v = new Visual(document.getElementById("stage"), { maxPixels: (W * SS) ** 2 });
+v.resize();
+const E = v.ema, S = E.S;
+// desk time: today's metaballs (one per 20 min) and the core from earlier days, set directly
+function setDesk(sec, core) {
+  S.clock = 5 * 3600; S.bank = S.bankShown = 1 + core; S.balls = [];   // Monday 09:00 S.todayCount = 0; S.presentToday = 0; S.nextBallIn = 20 * 60;
+  E.advance(sec);
+  for (let i = 0; i < 4; i++) E.realTick(2);   // let new metaballs grow in
+}
+let y = TOP;
+function section(title, note) { y += 8; text(title, LX, y + 18, F(600, 14), "#e8eef5"); text(note, LX, y + 36, F(400, 12), "#7d8794"); y += SEC; }
+function shot(label, state, sec, core, i) {
+  v.setTarget({ ...BASE, ...state, confidence: 1 });
+  setDesk(sec, core);
+  v.setTarget({ ...BASE, ...state });
+  v.time = 12;
+  for (let k = 0; k < 6; k++) E.realTick(3);
+  v.settle();
+  const x = LX + (i % COLS) * (W + GAP), yy = y + Math.floor(i / COLS) * (W + HEAD + GAP);
+  text(label, x, yy + 16, F(600, 12), "#e8eef5");
+  g.drawImage(v.glCanvas, x, yy + HEAD, W, W);
+  g.strokeStyle = "#2a2f36"; g.lineWidth = 1; g.strokeRect(x + 0.5, yy + HEAD + 0.5, W - 1, W - 1);
+}
+section("Posture (2 h at the desk: 6 of today's metaballs, health 90)", "Each tile settles on one posture. Today's metaballs gather into the body when ear–shoulder–hip is good and scatter around it when it is poor.");
+POSTURE.forEach(([label, s], i) => shot(label, s, 123 * 60, 0, i));
+y += Math.ceil(POSTURE.length / COLS) * (W + HEAD + GAP);
+section("Desk time (upright, health 90)", "One metaball per 20 min at the desk, up to 24 (8 h). Each night today's metaballs fuse into the core; the core resets every Monday.");
+DESK.forEach(([label, sec, core, s], i) => shot(label, s || {}, sec, core, i));
+document.title = "done";
+</script>
+</body>
+</html>

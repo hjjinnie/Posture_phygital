@@ -240,6 +240,7 @@ vec3 grainColour(vec3 p){
   vec3 A = vec3(0.16, 0.30, 1.00), B = vec3(1.00, 0.36, 0.62), C = vec3(1.00, 0.62, 0.18);
   return mix(mix(A, B, smoothstep(-0.15, 0.7, g)), C, smoothstep(0.3, 1.15, g));   // wide, overlapping blends: no colour edges
 }
+float gEdge;   // particle grains: 1 inside the view, fading to 0 near its edge (set per pixel in main)
 vec3 shadeGrainVolume(vec3 ro, vec3 rd, float t, float tEnd){
   float R = max(uRtot, 0.05);
   float w = (0.30 + 0.10 * uFrost) * R + 0.01;                          // blur width; milkier when shoulders are tense
@@ -248,9 +249,14 @@ vec3 shadeGrainVolume(vec3 ro, vec3 rd, float t, float tEnd){
   // Poor health over time turns the particles from wet sand (good health: a soft glow that holds together)
   // into dry sand. The blur widens, so the borders between parts and the outer edge go softer, and the outer layer
   // thins out into loose grains that drift slowly outward, sparser and further out the lower health has sunk.
+  // The grains come in two layers, half a 10 s cycle apart: each layer's grains drift a short way outward over the cycle
+  // and fade in and out, so they move without ever stretching, however long the app has run. All grains are the same
+  // size (fewer, not smaller, further out), none goes past 2L (the framing leaves room: SAND_ROOM), and any that comes
+  // near the edge of the view fades out (gEdge) rather than being cut off.
   float wb = uWilt;
   w *= 1.0 + 0.6 * wb;
-  float L = (0.10 + 0.45 * wb) * R;                                     // how far the loose grains reach
+  float L = (0.10 + 0.40 * wb) * R;                                     // how far the loose grains reach
+  float ph = fract(uTime * 0.1);
   float acc = 0.0;
   vec3 cacc = vec3(0.0);
   for (int i = 0; i < 260; i++){
@@ -259,14 +265,19 @@ vec3 shadeGrainVolume(vec3 ro, vec3 rd, float t, float tEnd){
     float d = map(p);
     float rho = 1.0 / (1.0 + exp(d / w * 2.4));                        // 1 inside, soft step across the surface
     float ds = clamp(abs(d) * 0.5, 0.1 * w, 0.6 * R);
-    if (wb > 0.001 && d < 3.0 * L){
+    if (wb > 0.001 && d < 2.0 * L){
       rho *= 1.0 - 0.55 * wb * smoothstep(-0.6 * w, 1.2 * w, d);      // the clump's outer layer thins out ...
       vec3 x = (p - uC) / R;
       vec3 dir = x / max(length(x), 1e-3);
-      float gn = vnoise(x * 16.0 - dir * uTime * 0.5);
       float far = 1.0 - exp(-max(d, 0.0) / L);                          // 0 at the edge, 1 far out
-      float th = mix(0.78, 0.93, far);                                   // further out: fewer grains, each still crisp
-      float grain = smoothstep(th, th + 0.05, gn) * smoothstep(-0.5 * w, 0.3 * w, d) * (1.0 - smoothstep(2.0 * L, 3.0 * L, d));
+      float grain = 0.0;
+      for (int k = 0; k < 2; k++){
+        float phk = fract(ph + 0.5 * float(k));
+        vec3 y = x * 16.0 + float(k) * 7.31 - dir * phk * 1.6;          // a short drift outward over the cycle
+        float on = step(hash13(floor(y + 0.5) + float(k) * 3.7), mix(1.0, 0.35, far));   // fewer further out, same size
+        grain += smoothstep(0.80, 0.85, vnoise(y)) * on * (1.0 - abs(2.0 * phk - 1.0));   // fades in and out over the cycle
+      }
+      grain *= smoothstep(-0.5 * w, 0.3 * w, d) * (1.0 - smoothstep(1.2 * L, 2.0 * L, d)) * gEdge;
       rho = max(rho, 5.0 * wb * grain);                                  // ... into loose grains drifting outward
       if (d > -0.5 * w) ds = min(ds, 0.025 * R);                         // small steps near and outside the edge, so no grain is skipped
     }
@@ -357,6 +368,8 @@ vec3 shadeLiquid(vec3 p, vec3 rd, vec3 n0, float tg){
 
 void main(){
   vec2 uv = (2.0*gl_FragCoord.xy - uRes) / min(uRes.x, uRes.y);   // Posture Buddy: fit the shorter side (portrait screens)
+  vec2 half_ = uRes / min(uRes.x, uRes.y);
+  gEdge = 1.0 - smoothstep(0.84, 0.97, max(abs(uv.x) / half_.x, abs(uv.y) / half_.y));
   vec3 ww = normalize(uTa - uRo);
   vec3 uu = normalize(cross(ww, vec3(0.0, 1.0, 0.0)));
   vec3 vv = cross(uu, ww);
@@ -661,6 +674,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   // time adds volume. If an unusual mix of postures would still reach past it, the frame widens just enough (quickly)
   // and settles back (slowly) once the shape is inside again, so the form is never cut off.
   const SHEAR = 0.7, D2R_ = Math.PI / 180;
+  const SAND_ROOM = 0.5;   // particle at poor health: room for most of the sand grains (the rest fade at the view's edge)
   const SLIDE = 0.9 * Math.sin(35 * D2R_) + 0.6 * Math.sin(20 * D2R_);   // crown slide at full head + shoulder tilt
   // shoulder droplets: [side (1 = screen right, 0 = middle), tension at which it starts to bud]
   const DROP_SLOTS = [[1, 0.15], [1, 0.5], [-1, 0.15], [-1, 0.5], [0, 0.12], [0, 0.45]];
@@ -679,11 +693,12 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   // World bounds of a shape: parts [x, y, z, r, outside] around the core centre (outside = a metaball or droplet,
   // which skips the stretch and pinch), pushed through map()'s deformations in reverse. The pinch only narrows, so
   // it is left out (safe).
-  function shapeBounds(parts, R, trunk, comp, tilt, slide, cy, out){
+  // extra: more room around the form (the particle's sand grains at poor health: see SAND_ROOM)
+  function shapeBounds(parts, R, trunk, comp, tilt, slide, cy, out, extra = 0){
     const stU = 1 + Math.max(trunk, 0), stD = 1 + Math.max(-trunk, 0), nar = 1 / Math.sqrt(0.5 * (stU + stD));
     const fa = tilt * 0.35, ca = Math.cos(fa), sa = Math.sin(fa), shk = SHEAR * Math.tan(tilt);
     // blend bulge (several blends can stack), wilt ripple; the particle surface also scatters grain just outside
-    const pad = R_UNIT * 1.8 / 3 + 0.035 * R + 0.01 + (view.grain ? 1.2 * (0.07 * Math.max(R * 3, 0.15) + 0.012) : 0);
+    const pad = R_UNIT * 1.8 / 3 + 0.035 * R + 0.01 + (view.grain ? 1.2 * (0.07 * Math.max(R * 3, 0.15) + 0.012) : 0) + extra;
     for (const [px, py, pz, r, outside] of parts) for (const [dx, dy, dz] of DIRS){
       let x = px + dx * r, y = py + dy * r, z = pz + dz * r;
       if (!outside){ x *= nar; z *= nar; y *= comp; y *= y > 0 ? stU : stD; }
@@ -726,7 +741,8 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       dets.forEach((det, i) => { if (det < 0.001) return;
         const [x, y, z] = dropPos(i, det, R, R * comp * stU, nar); parts.push([x, y + 0.015, z, dropSize(i, det, dR), true]); });
       const cy = Rtot * 1.4 - 0.3 * Rtot * wilt;
-      for (const sl of lat ? [1, -1] : [0]) shapeBounds(parts, R, trunk, comp, lat * MAX_TILT, sl * SLIDE, cy, out);
+      const sand = view.grain ? SAND_ROOM * Rtot * wilt : 0;
+      for (const sl of lat ? [1, -1] : [0]) shapeBounds(parts, R, trunk, comp, lat * MAX_TILT, sl * SLIDE, cy, out, sand);
     }
     Object.assign(env, out, { key });
     return env;
@@ -830,7 +846,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     for (let i = 1; i < n; i++) parts.push([Math.hypot(ballBuf[i*4], ballBuf[i*4+2]), ballBuf[i*4+1], 0, ballBuf[i*4+3], true],
                                            [-Math.hypot(ballBuf[i*4], ballBuf[i*4+2]), ballBuf[i*4+1], 0, ballBuf[i*4+3], true]);
     const now = shapeBounds(parts, Rc, sm.trunk - sm.recline, compNow, sm.tilt, -(Math.sin(sm.roll) * 0.9 + Math.sin(sm.stilt) * 0.6), cy,
-                            { top: env.top, bottom: env.bottom, halfX: env.halfX });
+                            { top: env.top, bottom: env.bottom, halfX: env.halfX }, view.grain ? SAND_ROOM * Rtot * sm.wilt : 0);
     const top = now.top, bottom = now.bottom;
     const dist0 = Math.hypot(5.0, 0.8), persp = dist0 / Math.max(dist0 - now.halfX, 1);       // near side looks bigger
     const halfX = now.halfX * persp;
