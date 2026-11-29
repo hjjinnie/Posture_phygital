@@ -3,7 +3,7 @@ import { extractFeatures, median } from "./posture.js";
 import { PosturePipeline, SETTINGS } from "./pipeline.js";
 import { STUDY, Recorder, conditionFor, suggestedOrder, rescoreParticipant, saveCalibration,
   loadParticipant, saveParticipant, setStorage, checkStorage, downloadParticipant, takeKeyFromLink, copyShareLink } from "./study.js";
-import { VISUALS, DEFAULT_VISUAL } from "./visuals.js";
+import { VISUALS, DEFAULT_VISUAL, RETIRED_VISUALS } from "./visuals.js";
 import { DisplayLink, TARGETS, FLIPS } from "./display.js";
 
 const q = new URLSearchParams(location.search);
@@ -41,6 +41,7 @@ let visual = null, target = { ...NEUTRAL, wellbeing: SETTINGS.startHealth, confi
 function setTarget(s) { target = s; visual?.setTarget(s); if (display) display.state = s; }
 $("visual").innerHTML = Object.entries(VISUALS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 async function setVisual(name) {
+  name = RETIRED_VISUALS[name] ?? name;   // e.g. the removed branching dandelion: the single dandelion
   if (!VISUALS[name]) name = DEFAULT_VISUAL;
   const Visual = await VISUALS[name].load();
   visual?.dispose();

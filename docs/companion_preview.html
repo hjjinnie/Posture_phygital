@@ -32,13 +32,14 @@ const ROWS = [
   ["Good posture held", "score > 90 for 15 min (reward)", {}, 1, 0, 94],
   ["Poor posture held", "score < 75 for 15 min (distress)", SLUMP, 0, 1, 48],
 ];
-const COLS = [["blob", "Jello blob (now)"], ["ema-liquid", "Liquid metaball"], ["ema-dandelion", "Single dandelion"], ["ema-branching", "Branching"]];
+const COLS = [["blob", "Jello blob (now)"], ["ema-liquid", "Liquid metaball"], ["ema-dandelion", "Single dandelion"]];
 const BG = "#101418", W = 170, SH = 160, UH = 50, H = SH + UH, SS = 2;   // card size, as the floating window
 const LW = 200, TOP = 92, GAP = 22, HEAD = 34;
 const S = n => n * SS;
 
 const out = document.getElementById("out");
-out.width = S(LW + COLS.length * (W + GAP)); out.height = S(TOP + HEAD + ROWS.length * (H + GAP));
+// at least wide enough for the notes above the cards
+out.width = S(Math.max(LW + COLS.length * (W + GAP), 968)); out.height = S(TOP + HEAD + ROWS.length * (H + GAP));
 Object.assign(out.style, { width: `${out.width / SS}px`, height: `${out.height / SS}px` });
 const g = out.getContext("2d");
 g.scale(SS, SS);

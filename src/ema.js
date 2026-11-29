@@ -1,5 +1,5 @@
 // EMA (Embodied Mindful Aesthetics) visuals: the liquid metaball (Liquid, Contour lines) and the posture dandelion
-// (Single, Branching), by Jihoon Park, ported from jihoonpark-mde/ema-visualization (ema_live.html @ 4300b0e).
+// (single; the branching version was removed), by Jihoon Park, ported from jihoonpark-mde/ema-visualization (ema_live.html @ 4300b0e).
 //
 // Their rendering, motion and desk-time model are used as written, inside createEma(). Posture Buddy's changes, all
 // marked "Posture Buddy:": canvases and sizes come from the visual; framing fits the shorter side, so a tall (portrait)
@@ -577,7 +577,6 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   }
 
   function resetWeek(){
-    Plant.startBlow();                                     // dandelion: last week's seeds blow away
     S.bank = S.bankShown = 1;
     S.balls = []; S.todayCount = 0; S.presentToday = 0; S.nextBallIn = BALL_SECONDS;
   }
@@ -716,7 +715,6 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     S.bankShown += (S.bank - S.bankShown) * (1 - Math.exp(-dt / 2.5));
     // shown seeds follow slowly: a seed glides home over its ~30 s; a big jump (Simulator, new day) still takes ~10 s
     S.homeShown += (S.home - S.homeShown) * (1 - Math.exp(-dt / 3.5));
-    Plant.tick(dt);
   }
 
   const canvas = glCanvas;
@@ -995,7 +993,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
 
   const Plant = (() => {
     const pc = pcCanvas, ctx = pc.getContext('2d');
-    const FULL_WEEK = 5 * MAX_PER_DAY + 1, BLOW_SECONDS = 7, DEG = Math.PI / 180;
+    const FULL_WEEK = 5 * MAX_PER_DAY + 1, DEG = Math.PI / 180;
     const V = {
       add:(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]], sub:(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],
       mul:(a,s)=>[a[0]*s,a[1]*s,a[2]*s], dot:(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],
@@ -1016,11 +1014,10 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     const perp = a => { const u = V.norm(V.cross(a, Math.abs(a[1]) < 0.9 ? UP : [1,0,0])); return [u, V.cross(a, u)]; };
     const KIND = {
       stem:  { w:0.8,  a:0.34, c:0 },
-      stalk: { w:0.6,  a:0.30, c:0.35 },
       beak:  { w:0.55, a:0.20, c:0.7 },
       pappus:{ w:0.45, a:0.15, c:1 },
     };
-    let cam, offX = 0, px = 1, batches = new Map(), snap = true, blow = null;
+    let cam, offX = 0, px = 1, batches = new Map(), snap = true;
     // Posture Buddy: framing. The zoom and centre frame an envelope of every posture's full strength at the current
     // amount of growth (and the whole camera sway), so posture never moves the camera: the stem's foot stays put on
     // screen and the plant keeps its scale. Only growth (desk time) changes the framing, slowly.
@@ -1041,12 +1038,11 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     }
     const depthA = z => clamp(1.25 - (z - 3.2) / 3.0, 0.45, 1);
     function bucket(key, make){ let b = batches.get(key); if (!b){ b = make(); batches.set(key, b); } return b; }
-    // single dandelion in colour: seeds brighter and each seed tip glows (a soft sprite, batched)
-    const BUDS = () => view.mode === 2 && view.surface === 2;
+    // the dandelion in colour: seeds brighter and each seed tip glows (a soft sprite, batched)
     let tips = [], budSprite = null, budKey = '';
     function seg(kind, a, b, alpha){
       if (alpha <= 0.004) return;
-      if (BUDS()) alpha *= kind === 'stem' ? 1.8 : 1.6;
+      alpha *= kind === 'stem' ? 1.8 : 1.6;
       const p = cam.project(a), q = cam.project(b);
       grow(p); grow(q);
       if (measuring) return;
@@ -1056,17 +1052,15 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     }
     function dot(a, alpha, r){
       if (alpha <= 0.004) return;
-      const p = cam.project(a), lvl = Math.round(clamp(0.7 * alpha * depthA(p[2]) * (BUDS() ? 1.4 : 1), 0, 1) * 48);
+      const p = cam.project(a), lvl = Math.round(clamp(0.7 * alpha * depthA(p[2]) * 1.4, 0, 1) * 48);
       grow(p);
       if (measuring) return;
-      if (BUDS()) tips.push(p[0], p[1], alpha * depthA(p[2]));
+      tips.push(p[0], p[1], alpha * depthA(p[2]));
       if (!lvl) return;
       bucket('dot' + r + '_' + lvl, () => ({ kind:'dot', r, lvl, pts:[] })).pts.push(p[0], p[1]);
     }
     function colorFor(c){
-      if (view.mode === 0) return [0.91, 0.94, 1];
-      if (view.mode === 1) return view.colA;
-      if (view.surface === 2 && c > 0) c = 0.55 + 0.45 * c;     // single dandelion: only the stem stays green
+      if (c > 0) c = 0.55 + 0.45 * c;                          // only the stem stays green
       return V.mix(view.colA, view.colB, c);                     // Bottom colour = stem, Top colour = seeds
     }
     const rgba = (c, a) => `rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`;
@@ -1109,47 +1103,9 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       if (measuring) return;
       const q = cam.project(p), r = R * px;
       const g = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], r);
-      const c = colorFor(view.mode === 2 && view.surface === 2 ? 1 : 0.6);   // single dandelion: the head glows seed-coloured
+      const c = colorFor(1);                                    // the head glows seed-coloured
       g.addColorStop(0, rgba(c, 0.55 * alpha)); g.addColorStop(1, rgba(c, 0));
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 6.2832); ctx.fill();
-    }
-
-    // A globe of seeds (one dandelion head). Seed directions follow a fixed low-discrepancy sequence,
-    // so new seeds never move the existing ones.
-    function globe(c, axis, R, nF, key, o, t){
-      const [hu, hv] = perp(axis);
-      const n = Math.ceil(nF), full = Math.floor(nF);
-      const cosMax = Math.cos(o.phiMax);
-      const foldN = o.fold / 0.62, open = 0.95 * (1 - 0.7 * foldN);
-      for (let i = 0; i < n; i++){
-        const wi = i < full ? 1 : nF - full, w = wi * o.alpha;
-        const u1 = frac(0.5 + i * 0.7548776662), u2 = frac(0.5 + i * 0.5698402910);
-        const cphi = 1 - (1 - cosMax) * u1, sphi = Math.sqrt(Math.max(0, 1 - cphi*cphi)), th = 6.2832 * u2;
-        let d = V.norm(V.add(V.add(V.mul(hu, sphi*Math.cos(th)), V.mul(hv, sphi*Math.sin(th))), V.mul(axis, cphi)));
-        d = V.norm(V.mix(d, axis, o.fold));                       // shoulders: fold into a bud
-        d = V.norm(V.mix(d, DOWN, 0.45 * o.sag));                  // trunk: seeds sag, the head hangs
-        const h1 = rnd(key + i, 1), h2 = rnd(key + i, 2), h3 = rnd(key + i, 3), h4 = rnd(key + i, 4), h5 = rnd(key + i, 5), h6 = rnd(key + i, 6);
-        const len = R * (0.92 + 0.12 * h1) * (1 - 0.15 * foldN) * (0.6 + 0.4 * wi);
-        const base = V.add(c, V.mul(d, R * 0.13));
-        let tip = V.add(c, V.mul(d, len)), pd = d;
-        const a = ss(h2, h2 + 0.2, o.drift);                       // stack: this seed lets go and drifts
-        if (a > 0){
-          const bob = [Math.sin(t*0.22 + h3*6)*0.04, Math.sin(t*0.18 + h4*6)*0.05, Math.sin(t*0.2 + h5*6)*0.04];
-          const off = V.add(V.add(V.mul(d, R*(0.35 + 1.5*h3)), V.mul(UP, R*(0.15 + 0.9*h4) + o.lift * (0.6 + 0.8*h3))),
-                      V.add(V.add(V.mul(hu, (h5 - 0.5)*R*0.9), V.mul(hv, (h6 - 0.5)*R*0.9)), V.add(bob, V.mul(RIGHT0, o.wind * (0.5 + h6)))));
-          tip = V.add(tip, V.mul(off, a));
-          pd = V.norm(V.mix(d, UP, 0.55 * a));                     // drifting parachutes turn upward
-        }
-        if (a < 1) seg('beak', base, tip, w * (1 - a));
-        if (a > 0) seg('beak', V.sub(tip, V.mul(pd, R * 0.4)), tip, w * a * 1.2);
-        const [pu, pv] = perp(pd), plen = R * 0.36;
-        for (let k = 0; k < o.fil; k++){
-          const ang = k / o.fil * 6.2832 + i;
-          const fd = V.norm(V.add(V.mul(pd, 0.6), V.mul(V.add(V.mul(pu, Math.cos(ang)), V.mul(pv, Math.sin(ang))), open)));
-          seg('pappus', tip, V.add(tip, V.mul(fd, plen)), w);
-        }
-        dot(tip, w, o.dotR);
-      }
     }
 
     // Single dandelion, "turning back time": SEEDS seeds, `home` of them back on the head (fractional: the next one is
@@ -1195,12 +1151,11 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     }
 
     // The whole plant for a given amount of growth U and posture state.
-    function plant(U, p, t, branch, extra = {}){
+    function plant(U, p, t, home = S.homeShown){
       const g = Math.sqrt(clamp(U / FULL_WEEK, 0, 1));
       const rec = p.recline || 0;
       const L = (0.6 + 1.1 * g) * (1 - 0.12 * p.trunk - 0.05 * rec);
       const R = 0.18 + 0.5 * g;
-      const alpha = extra.alpha ?? 1;
       // stem: droop (trunk) hooks the top over; lean (side) curves the whole stem
       const sway = V.add(V.mul(RIGHT0, 0.02 * Math.sin(t * 0.22)), V.mul(TOWARD0, 0.014 * Math.sin(t * 0.17 + 1)));
       // leaning back: a gentle arc back along the whole stem (no hook), the head looking up
@@ -1223,60 +1178,33 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       }
       const neck = V.add(pos, V.mul(V.norm(V.add(T, axis)), 0.12 * p.head * (R / 0.55)));
       const centre = V.add(neck, V.mul(axis, 0.05 * R / 0.55));
-      if (!extra.noStem){
-        // keep the plant in frame: drift halfway toward centring the head
-        const s1 = V.norm(V.cross(T, [0,0,1])), s2 = V.norm(V.cross(T, s1));
-        for (let k = 0; k < 5; k++){
-          const ang = k / 5 * 6.2832, off = V.add(V.mul(s1, Math.cos(ang) * 0.012), V.mul(s2, Math.sin(ang) * 0.012));
-          for (let i = 1; i < stem.length; i++){ const s = 1 - i / stem.length * 0.4;
-            seg('stem', V.add(stem[i-1], V.mul(off, s)), V.add(stem[i], V.mul(off, s)), alpha); }
-        }
-        if (p.head > 0.01) seg('stem', pos, neck, alpha * 1.4);
-        glow(centre, 6 + 4 * g, alpha);
+      // the stem: five thin strands, tapering toward the head
+      const s1 = V.norm(V.cross(T, [0,0,1])), s2 = V.norm(V.cross(T, s1));
+      for (let k = 0; k < 5; k++){
+        const ang = k / 5 * 6.2832, off = V.add(V.mul(s1, Math.cos(ang) * 0.012), V.mul(s2, Math.sin(ang) * 0.012));
+        for (let i = 1; i < stem.length; i++){ const s = 1 - i / stem.length * 0.4;
+          seg('stem', V.add(stem[i-1], V.mul(off, s)), V.add(stem[i], V.mul(off, s)), 1); }
       }
-      const o = {
-        phiMax: (165 - 95 * p.head) * DEG, fold: 0.62 * p.shoulder, sag: p.trunk,
-        drift: extra.drift ?? p.stack, lift: extra.lift || 0, wind: extra.wind || 0, alpha,
-      };
-      if (!branch){
-        if (view.surface === 2) returnGlobe(centre, axis, R, extra.home ?? S.homeShown, { ...o, fil: 8, dotR: 0.9 }, t);
-        else globe(centre, axis, R, 20 + 5 * U, 0, { ...o, fil: 8, dotR: 0.9 }, t);
-        return;
-      }
-      // branching: every 20-min cluster is its own stalk with a small seed head
-      const K = Math.max(1, U), n = Math.ceil(K), full = Math.floor(K);
-      const [hu, hv] = perp(axis), cosMax = Math.cos(o.phiMax);
-      const Rb = R * 1.05, r0 = 0.09 + 0.15 * g;
-      for (let i = 0; i < n; i++){
-        const w = (i < full ? 1 : K - full);
-        const u1 = frac(0.5 + i * 0.7548776662), u2 = frac(0.5 + i * 0.5698402910);
-        const cphi = 1 - (1 - cosMax) * u1, sphi = Math.sqrt(Math.max(0, 1 - cphi*cphi)), th = 6.2832 * u2;
-        let d = V.norm(V.add(V.add(V.mul(hu, sphi*Math.cos(th)), V.mul(hv, sphi*Math.sin(th))), V.mul(axis, cphi)));
-        d = V.norm(V.mix(d, axis, o.fold));
-        d = V.norm(V.mix(d, DOWN, 0.45 * o.sag));
-        const len = Rb * (0.75 + 0.35 * rnd(5000 + i, 1)) * (1 - 0.2 * p.shoulder) * (0.5 + 0.5 * w);
-        const sub = V.add(centre, V.mul(d, len));
-        if (!extra.noStem) seg('stalk', centre, sub, alpha * w);
-        globe(sub, d, r0 * (0.85 + 0.3 * rnd(5000 + i, 2)) * (0.4 + 0.6 * w), 12, 10000 + i * 64,
-              { ...o, phiMax: 160 * DEG, fold: 0.4 * p.shoulder, alpha: alpha * w, fil: 5, dotR: 0.7 }, t);
-      }
+      if (p.head > 0.01) seg('stem', pos, neck, 1.4);
+      glow(centre, 6 + 4 * g, 1);
+      // the head: its seeds, `home` of them back on it (the rest float in the air)
+      returnGlobe(centre, axis, R, home, { phiMax: (165 - 95 * p.head) * DEG, fold: 0.62 * p.shoulder, sag: p.trunk, alpha: 1, fil: 8, dotR: 0.9 }, t);
     }
 
     // The box (in unfitted screen space) that holds the plant at growth U in every pose at full strength.
     const ENV_POSES = [{}, { trunk:1, stack:0.5 }, { recline:1, stack:0.5 }, { head:1, stack:0.7 }, { shoulder:1 },
       { trunk:0.6, head:0.6, stack:1 }, { tilt:MAX_TILT }, { tilt:-MAX_TILT }, { tilt:MAX_TILT, head:1 }, { tilt:-MAX_TILT, trunk:1 },
       { tilt:MAX_TILT, recline:1 }, { stack:1 }];
-    function envelope(U, branch){
+    function envelope(U){
       const W = pc.width, H = pc.height;
-      if (env && env.W === W && env.H === H && env.branch === branch && Math.abs(env.U - U) < 0.02) return env.b;
+      if (env && env.W === W && env.H === H && Math.abs(env.U - U) < 0.02) return env.b;
       const keep = [fitZ, fitX, fitY]; fitZ = 1; fitX = fitY = 0;
       box = [Infinity, -Infinity, Infinity, -Infinity]; measuring = true;
       for (const da of [-0.5, -0.25, 0, 0.25, 0.5]){
         cam = makeCamera(BASE_AZ + (view.spin ? da : 0));
-        for (const q of ENV_POSES) for (const hm of view.surface === 2 ? [0, SEEDS] : [null]){
+        for (const q of ENV_POSES) for (const hm of [0, SEEDS]){
           const p = { trunk:0, recline:0, stack:0, head:0, shoulder:0, tilt:0, ...q };
-          if (view.surface !== 2) { p.trunk = Math.max(p.trunk, p.recline); p.recline = 0; }
-          plant(U, p, 0, branch, hm === null ? {} : { home: hm });
+          plant(U, p, 0, hm);
         }
         if (!view.spin) break;
       }
@@ -1284,7 +1212,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       const b = box; box = null; measuring = false; [fitZ, fitX, fitY] = keep;
       const padX = 0.06 * (b[1] - b[0]), padY = 0.06 * (b[3] - b[2]);   // margin, so seed bob never trips the safety
       b[0] -= padX; b[1] += padX; b[2] -= padY; b[3] += padY;
-      env = { U, W, H, branch, b, foot };
+      env = { U, W, H, b, foot };
       return b;
     }
 
@@ -1295,12 +1223,12 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, pc.width, pc.height);
       ctx.globalCompositeOperation = 'lighter';
-      const branch = view.surface === 3, U = units();
-      const e = envelope(U, branch);
+      const U = units();
+      const e = envelope(U);
       cam = makeCamera(BASE_AZ + (view.spin ? Math.sin(tReal * 0.05) * 0.5 : 0));
-      const p = { trunk:sm.trunk, recline:view.surface === 2 ? sm.recline : 0, stack:sm.stack, head:sm.head, shoulder:sm.shoulder, tilt:sm.tilt };
+      const p = { trunk:sm.trunk, recline:sm.recline, stack:sm.stack, head:sm.head, shoulder:sm.shoulder, tilt:sm.tilt };
       box = [Infinity, -Infinity, Infinity, -Infinity];
-      plant(U, p, tReal, branch);
+      plant(U, p, tReal);
       const b = box; box = null;
       if (e[1] > e[0] && e[3] > e[2]) {       // Posture Buddy: ease the framing toward the envelope
         const W = pc.width, H = pc.height;
@@ -1324,16 +1252,10 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
         fitT = tReal;
       }
       snap = false;
-      if (blow){
-        const k = blow.t / BLOW_SECONDS;
-        plant(blow.U, p, tReal, branch, { noStem:true, drift: ss(0, 0.35, k), lift: k * 2.2, wind: k * 1.6, alpha: 1 - ss(0.45, 1, k) });
-      }
       flush();
     }
     return {
       draw, units,
-      startBlow(){ if (view.surface !== 2) blow = { U: units(), t: 0 }; },
-      tick(dt){ if (blow){ blow.t += dt; if (blow.t > BLOW_SECONDS) blow = null; } },
       resnap(){ snap = true; fitT = null; env = null; },
     };
   })();
@@ -1363,10 +1285,10 @@ export function toEma(s) {
   };
 }
 
-const SURFACE = { liquid: 1, grain: 1, contour: 0, dandelion: 2, branching: 3 };
+const SURFACE = { liquid: 1, grain: 1, contour: 0, dandelion: 2 };
 
 export class EmaVisual {
-  // surface: "liquid" | "contour" | "dandelion" | "branching"
+  // surface: "liquid" | "grain" | "contour" | "dandelion"
   // maxPixels caps the drawing buffer. The metaballs draw sharp (up to 2.4 MP, the screen's pixel ratio up to 2) and
   // step their resolution down and back up to hold a smooth frame rate (adapt below); the dandelion keeps its cap.
   constructor(container, { surface = "liquid", maxPixels } = {}) {
@@ -1427,8 +1349,7 @@ export class EmaVisual {
     if (this.view.surface < 2)
       return { todaySec: S.presentToday, when: `Day ${S.day}`, detail: `${S.todayCount} metaball${S.todayCount === 1 ? "" : "s"} today` };
     return { todaySec: S.presentToday, when: `${day} ${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`,
-             detail: this.view.surface === 2 ? `seeds home ${S.home.toFixed(1)} / 48`
-               : `${S.todayCount} metaball${S.todayCount === 1 ? "" : "s"} today · core from earlier days ${Math.round(S.bank)} metaball${Math.round(S.bank) === 1 ? "" : "s"}` };
+             detail: `seeds home ${S.home.toFixed(1)} / 48` };
   }
 
   step(dt, time) {

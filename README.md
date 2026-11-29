@@ -16,7 +16,7 @@ The EMA (Embodied Mindful Aesthetics) visuals are by Jihoon Park, from
 [jihoonpark-mde/ema-visualization](https://github.com/jihoonpark-mde/ema-visualization) (private), ported into
 `src/ema.js` with their rendering, motion and desk-time model unchanged, except that the metaballs now start over each
 day, like the jello blob (daily scores live on the dashboard). Each comes in two styles: liquid or particle
-metaball, and single or branching dandelion. Their desk-time model adds a metaball (or seed cluster) for every 20 minutes
+metaball, and the dandelion. Their desk-time model adds a metaball (or seed cluster) for every 20 minutes
 at the desk; in this app the camera frames the form as it is now, so it fills the screen from the first minute.
 
 ## Run
@@ -35,7 +35,7 @@ Camera frames stay in the browser. The MediaPipe library does send usage metrics
 Pick a visual from the **Visual** dropdown (EMA liquid metaball by default); the external screen follows the choice, and
 it's remembered.
 
-URL options: `?visual=ema-liquid|ema-grain|ema-dandelion|ema-branching|blob`, `?model=lite|full|heavy` (lite is the default; heavy is more accurate but slower, and calibration is kept per model), `?hz=15` (inference rate), `?studymin=22` (study session length, shorten for a dry run),
+URL options: `?visual=ema-liquid|ema-grain|ema-dandelion|blob`, `?model=lite|full|heavy` (lite is the default; heavy is more accurate but slower, and calibration is kept per model), `?hz=15` (inference rate), `?studymin=22` (study session length, shorten for a dry run),
 `?src=front-man&autocal=1` (run on a test photo instead of the webcam),
 `?display=pi|esp32`, `?pi=10.12.194.1` (the Pi's address), `?connect=1` (connect to the Pi on load), `?dispfps=30`,
 `?mainfps=30` (this window's frame rate while streaming), `?flip=none|v|h|both` (stream orientation), `?zoom=1.5` (a fixed framing for the external screen instead of the automatic one).
@@ -118,7 +118,7 @@ project are in `wrangler.toml`.
 | `src/study.js` | study sessions: landmark recording, re-scoring recordings against a calibration, CSV and summary output |
 | `data/` | study recordings and results, one folder per participant (not in git) |
 | `src/visuals.js` | registry of visuals for the **Visual** dropdown; only the selected one is loaded |
-| `src/ema.js` | EMA visuals (liquid/particle metaball, single/branching dandelion), by Jihoon Park; framed to the form's current size |
+| `src/ema.js` | EMA visuals (liquid/particle metaball, dandelion), by Jihoon Park; framed to the form's current size |
 | `src/blob.js` | raymarched jello blob (same `setTarget` contract); main view capped at 0.3 MP to keep it fast |
 | `src/display.js` | renders the selected visual's view for an external screen and streams it as JPEG frames: WebSocket to the Pi, or Web Serial to the ESP32 |
 | `src/main.js` | camera, calibration, inference timer, UI |

@@ -11,10 +11,12 @@ export const VISUALS = {
   "ema-liquid": { label: "EMA: liquid metaball", load: ema("liquid") },
   "ema-grain": { label: "EMA: particle metaball", load: ema("grain") },
   "ema-dandelion": { label: "EMA: dandelion", load: ema("dandelion") },
-  "ema-branching": { label: "EMA: branching dandelion", load: ema("branching") },
   blob: { label: "Jello blob", load: () => import("./blob.js").then(m => m.JelloBlob) },
 };
 export const DEFAULT_VISUAL = "ema-liquid";
+// Visuals that were removed, and what to show instead (a remembered choice, a ?visual= link, or an older app talking
+// to the Pi). Anything else unknown falls back to DEFAULT_VISUAL.
+export const RETIRED_VISUALS = { "ema-branching": "ema-dandelion" };
 
 const BLACK = new THREE.Color(0x000000);
 
