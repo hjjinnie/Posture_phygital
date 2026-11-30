@@ -9,6 +9,7 @@
 // (Web Bluetooth, Chrome/Edge) to pi/posture_ble.py, and the Pi draws the visual itself (pi/live.js). No network,
 // no addresses; the renderer here only draws the preview.
 import * as THREE from "three";
+import { colourBytes } from "./palette.js";
 
 // Framing. Each visual's display camera has a default shot (zoom 1). With zoom "auto" the shot is fitted to the
 // visual every frame from its own geometry (visual.screenBounds): as close as maxZoom while the visual is compact,
@@ -176,7 +177,7 @@ export class DisplayLink {
   #tickState(now) {
     const tr = this.transport;
     if (tr.connected && this.state && now - this.lastSent >= 1000 / this.fps - 8
-        && tr.sendState(stateBytes(this.state), configBytes(this.visualName, this.flip, this.bright))) {
+        && tr.sendState(stateBytes(this.state), configBytes(this.visualName, this.flip, this.bright, this.colours))) {
       if (this.lastSent) this.stats.fps += (1000 / Math.max(now - this.lastSent, 1) - this.stats.fps) * 0.1;
       this.lastSent = now;
     }
@@ -307,7 +308,7 @@ class PiTransport {
 const BLE = {
   service: "8f6a0001-5c1e-4f0a-9b8e-7f2a3c4d5e60",
   state: "8f6a0002-5c1e-4f0a-9b8e-7f2a3c4d5e60",    // 20 bytes, write without response
-  config: "8f6a0003-5c1e-4f0a-9b8e-7f2a3c4d5e60",   // 4 bytes, write
+  config: "8f6a0003-5c1e-4f0a-9b8e-7f2a3c4d5e60",   // 15 bytes, write (an older Pi reads only the first 4)
   status: "8f6a0004-5c1e-4f0a-9b8e-7f2a3c4d5e60",   // 6 bytes, notify: fps, width, height, screens
 };
 // The settings message carries indexes into these; pi/live.js has the same lists. Never reorder, only append:
@@ -325,8 +326,11 @@ function stateBytes(s) {
   CENTI.forEach((k, i) => v.setInt16(16 + i * 2, i16(s[k] * 100), true));
   return v.buffer;
 }
-const configBytes = (name, flip, bright) => new Uint8Array([Math.max(0, BLE_VISUALS.indexOf(name)),
-  Math.max(0, BLE_FLIPS.indexOf(flip)), Math.round(Math.min(Math.max(bright, 1), 25) * 10), 0]);
+// Settings, 15 bytes: visual, orientation, brightness x10, a spare 0, then the person's colours for that visual (src/
+// palette.js colourBytes: the jello blob's three picks and good-posture hue, or a metaball's own three; set by main.js
+// as `colours`), so the Pi draws them too.
+const configBytes = (name, flip, bright, colours = colourBytes(name)) => new Uint8Array([Math.max(0, BLE_VISUALS.indexOf(name)),
+  Math.max(0, BLE_FLIPS.indexOf(flip)), Math.round(Math.min(Math.max(bright, 1), 25) * 10), 0, ...colours]);
 
 let bleDevice = null;   // the Pi chosen in Chrome's Bluetooth chooser; reconnecting in this page needs no chooser
 

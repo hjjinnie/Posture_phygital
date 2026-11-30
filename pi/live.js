@@ -4,15 +4,22 @@
 // The Pi's GPU can't draw the heavier visuals at full screen size (measured on a Pi 5 at 1080x1920: blob 3 fps, liquid
 // metaball 3), so each visual is drawn smaller and scaled up: the size starts where that visual runs smoothly and steps
 // down or back up to stay there (see adapt()).
-// Framing, orientation and brightness match what the computer-rendered stream (src/display.js) does.
+// Framing, orientation and brightness match what the computer-rendered stream (src/display.js) does, and the blob and
+// metaballs use the person's colours from the settings message.
 import * as THREE from "three";
 import { VISUALS } from "./src/visuals.js";
+
+// The colours (src/palette.js turns the colour bytes into what the visual on screen draws with). Loaded on its own so
+// that an older src/ without it still draws, in the default colours.
+let palette = null;
+const paletteReady = import("./src/palette.js").then(m => { palette = m; }, () => {});
 
 // Order shared with the app (src/display.js BLE_VISUALS / BLE_FLIPS): the settings message carries indexes.
 // Never reorder, only append: index 1 ("ema-contour") is retired and falls back to the liquid metaball; index 3
 // ("ema-branching") is retired and falls back to the single dandelion.
 const NAMES = ["ema-liquid", "ema-contour", "ema-dandelion", "ema-branching", "blob", "ema-grain"];
-const RETIRED = { "ema-branching": "ema-dandelion" };   // as src/visuals.js RETIRED_VISUALS (kept here, so an older src/ still loads)
+// As src/visuals.js RETIRED_VISUALS (kept here, so an older src/ still loads), plus the contour view an older app may send.
+const RETIRED = { "ema-branching": "ema-dandelion", "ema-contour": "ema-liquid" };
 const FLIPS = ["none", "v", "h", "both"];
 // Posture message: 10 x int16 LE. These eight are scaled by 1000, the two angles (degrees) by 100.
 const MILLI = ["trunk", "lateral", "head", "protraction", "elevL", "elevR", "wellbeing", "confidence"];
@@ -70,7 +77,12 @@ export function createLive({ onStats }) {
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);   // canvas rows are top-down; GL's texture rows are bottom-up
 
   const state = { trunk: 0, lateral: 0, head: 0, headRoll: 0, shoulderTilt: 0, protraction: 0, elevL: 0, elevR: 0, wellbeing: 1, confidence: 0 };
-  const settings = { visual: null, flip: "v", bright: 2 };
+  const settings = { visual: null, flip: "v", bright: 2, picks: null };   // picks: the colour bytes (null: defaults)
+  // What visual n draws with: the jello blob's colours or a metaball's own, from the bytes the app sent for it (null: it
+  // keeps its own colours, or an older src/ that can't tell).
+  const colours = n => palette?.coloursFor?.(n, settings.picks) ?? null;
+  // A visual's name as it will be shown: a removed visual's replacement, or the default for one this Pi doesn't know.
+  const resolve = n => { n = RETIRED[n] ?? n; return VISUALS[n] ? n : "blob"; };
   let visual = null, name = null, loading = null, half = null, long = 480, size = [0, 0];
   let frames = 0, windowStart = performance.now(), slowWindows = 0, fastWindows = 0, settle = 0, last = performance.now();
   let shown = false, ready = false;
@@ -87,15 +99,16 @@ export function createLive({ onStats }) {
   // Switches visual. The new one draws its first frame (which compiles its shaders: up to ~20 s on the Pi the first
   // time, then cached by Chromium) before it replaces the old one, so the screen never goes black meanwhile.
   async function load(n) {
-    n = RETIRED[n] ?? n;   // a removed visual: its replacement (the branching dandelion: the single one)
-    if (!VISUALS[n]) n = "ema-liquid";   // a retired or unknown visual (e.g. ema-contour from an older app): show the default
+    n = resolve(n);   // e.g. the branching dandelion: the single one; an unknown visual: the jello blob, as the app
     if (n === name) return;
     name = n;
     const token = loading = Symbol();
     let Visual;
-    try { Visual = await VISUALS[n].load(); }
+    try { Visual = await VISUALS[n].load(); await paletteReady; }
     catch (e) { if (token === loading) { loading = null; name = visual ? name : null; } console.error("couldn't load", n, e); return; }
     if (token !== loading) return;
+    const c = colours(n);   // the latest colours the app sent, before the visual is built
+    if (c) Visual.setPalette?.(c);
     const next = new Visual(host), old = visual;
     next.setTarget(state);
     long = START[n] ?? 480;
@@ -179,9 +192,17 @@ export function createLive({ onStats }) {
       } else if (kind === "C" && buf.byteLength >= 4) {
         settings.flip = FLIPS[dv.getUint8(2)] ?? "v";
         settings.bright = Math.max(1, dv.getUint8(3) / 10);
-        load(NAMES[dv.getUint8(1)] ?? "ema-liquid");
+        // Colours for the visual named here: from byte 5 (after the spare byte); an older app sends none, so the defaults
+        const n = palette?.PICK_BYTES ?? 11, picks = buf.byteLength >= 5 + n ? new Uint8Array(buf.slice(5, 5 + n)) : null;
+        const next = resolve(NAMES[dv.getUint8(1)] ?? "blob");
+        if (String(picks) !== String(settings.picks)) {
+          settings.picks = picks;
+          // the visual on screen takes them now; one still loading (or about to) takes them when it's built
+          if (next === name && !loading) { const c = colours(name); if (c) visual?.constructor.setPalette?.(c); }
+        }
+        load(next);
       }
-      if (!visual && !loading) load("ema-liquid");   // posture before any settings: show the default visual
+      if (!visual && !loading) load("blob");   // posture before any settings: show the default visual
     },
     show(on) { if (on !== shown) { shown = on; applyShow(); } },
     get ready() { return ready; },   // true once a visual has drawn: until then the page keeps showing "loading…"

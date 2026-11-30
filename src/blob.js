@@ -59,7 +59,8 @@ const DROPS = [
   [-1, 0.80, 0.048, [-0.50, 0.64, -0.22], [-0.45, -0.80, -0.55]],
 ];
 
-// State colours (sRGB hex; THREE.Color converts to linear).
+// State colours (sRGB hex; THREE.Color converts to linear). These are the defaults; the person's own colours
+// (src/palette.js) replace them through JelloBlob.setPalette.
 export const PALETTE = {
   calm:    { hex: 0x5fd6b4, name: "mint" },
   slump:   { hex: 0x4a52d8, name: "indigo" },
@@ -498,6 +499,10 @@ function shadowTexture() {
 }
 
 export class JelloBlob {
+  // The person's colours: { calm, slump, recline, head, lean, tense, murky } as 0xRRGGBB (src/palette.js derive()).
+  // Shared by every blob on the page and swapped in place, so a running blob follows at once.
+  static setPalette(hexes) { for (const k in C) if (hexes[k] != null) C[k].setHex(hexes[k]); }
+
   // maxPixels caps the drawing buffer: raymarching cost scales with pixel count (measured on Intel UHD 630:
   // ~10–14 ms at 0.3 MP, 20+ ms at 0.7 MP), and the anti-aliased edge hides the slight upscale.
   constructor(container, { pixelRatio = Math.min(devicePixelRatio, 1.5), maxPixels = 300_000 } = {}) {

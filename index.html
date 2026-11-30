@@ -27,6 +27,33 @@
   #controls .pick select { width: 100%; min-width: 0; padding: 4px 6px; }
   #camMsg { color: var(--dim); font-size: 12px; }
   #camMsg:empty { display: none; }
+  /* Colours (src/palette.js): the jello blob's three picks and its good-posture colour, or a metaball's own three colours
+     with a bar showing how they blend; hidden for the dandelion. "Colours" and the reset button on one line, then the
+     swatches across the card's full width, equally wide */
+  #colours { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 22px; gap: 5px 8px; align-items: center; }
+  #colours[hidden] { display: none; }
+  .sw4 { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .sw4.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sw4[hidden] { display: none; }
+  #blendBar { grid-column: 1 / -1; display: block; width: 100%; height: 8px; border-radius: 4px; }
+  #blendBar[hidden] { display: none; }
+  .swatch { position: relative; display: grid; gap: 3px; align-content: start; justify-items: center; font-size: 10px; line-height: 1.1; color: var(--dim); text-align: center; }
+  .swatch .chip { width: 100%; height: 22px; border-radius: 5px; border: 1px solid rgba(255,255,255,.2); position: relative; padding: 0; }
+  .swatch .chip.fixed::after { content: ""; position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
+  .swatch input[type=color] { position: absolute; left: 0; top: 0; width: 100%; height: 22px; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+  #colReset { padding: 0; height: 20px; font-size: 13px; line-height: 1; }
+  #c-calm { cursor: pointer; display: grid; place-items: center; font-size: 9px; color: rgba(0,0,0,.55); letter-spacing: .04em; }
+  .swatch.open #c-calm { outline: 2px solid var(--warn); outline-offset: 1px; }
+  #calmBox { grid-column: 1 / -1; display: none; gap: 4px; padding: 2px 0; }
+  #calmBox.open { display: grid; }
+  #calmBox .top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--text); }
+  #calmAuto { padding: 1px 8px; font-size: 11px; }
+  #calmAuto.on { background: #2f6b4f; border-color: #3d8a66; }
+  #calmStrip { display: block; width: 100%; height: 30px; cursor: pointer; touch-action: none; }
+  #calmBox .hint { font-size: 10.5px; line-height: 1.35; color: var(--dim); }
+  #colNote { grid-column: 1 / -1; font-size: 11px; line-height: 1.35; color: var(--warn); }
+  #colNote:empty { display: none; }
+  #colNote div + div { margin-top: 3px; }
   .cam { position: relative; aspect-ratio: 16/9; background: #000; border-radius: 6px; overflow: hidden; display: none; }
   .cam.on { display: block; }
   .cam video, .cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); }
@@ -130,16 +157,38 @@
     </div>
     <div class="pick">
       <label for="src">Source</label>
-      <select id="src">
+      <select id="src" autocomplete="off">
         <option value="webcam">Webcam</option>
         <option value="front-man">Test: upright</option>
         <option value="front-headdown">Test: head down</option>
         <option value="front-hunched">Test: hunched</option>
       </select>
       <label for="model">Model</label>
-      <select id="model"><option>heavy</option><option>full</option><option>lite</option></select>
+      <select id="model" autocomplete="off"><option>heavy</option><option>full</option><option>lite</option></select>
       <label for="visual">Visual</label>
-      <select id="visual"></select>
+      <select id="visual" autocomplete="off"></select>
+      <div id="colours">
+        <label>Colours</label>
+        <button id="colReset" title="Back to this visual's default colours">↺</button>
+        <div class="sw4" id="sw-blob">
+          <div class="swatch"><div class="chip" id="c-trunk"></div><input type="color" id="p-trunk" title="Trunk: slumping forward shows this colour; leaning back a lighter shade of it"><span>Trunk</span></div>
+          <div class="swatch"><div class="chip" id="c-headSide"></div><input type="color" id="p-headSide" title="Head &amp; side: forward head shows this colour; side balance a lighter shade of it"><span>Head &amp; side</span></div>
+          <div class="swatch"><div class="chip" id="c-shoulders"></div><input type="color" id="p-shoulders" title="Shoulders: rolled forward or raised"><span>Shoulders</span></div>
+          <div class="swatch" id="sw-calm"><button class="chip" id="c-calm" title="Good posture: the colour you see most. Click to choose from the colours that stay clear of your three picks"></button><span>Good posture</span></div>
+        </div>
+        <div class="sw4 three" id="sw-meta">
+          <div class="swatch"><div class="chip" id="m-c0"></div><input type="color" id="m-p0"><span>1</span></div>
+          <div class="swatch"><div class="chip" id="m-c1"></div><input type="color" id="m-p1"><span>2</span></div>
+          <div class="swatch"><div class="chip" id="m-c2"></div><input type="color" id="m-p2"><span>3</span></div>
+        </div>
+        <canvas id="blendBar" title="How your three colours blend across the form"></canvas>
+        <div id="calmBox">
+          <div class="top"><span>Good posture colour</span><button id="calmAuto" title="Let the colours pick it: the middle of the widest gap between your three picks">Auto</button></div>
+          <canvas id="calmStrip"></canvas>
+          <div class="hint">Shaded colours are too close to your three picks (the marks above the strip), so they're blocked.</div>
+        </div>
+        <div id="colNote"></div>
+      </div>
     </div>
     <div id="camMsg">Loading pose model…</div>
     <div class="cam" id="viewfinder" title="Camera view, mirrored">

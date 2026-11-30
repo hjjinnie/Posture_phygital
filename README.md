@@ -6,7 +6,7 @@ picture can stream to a Raspberry Pi's HDMI screen (or a small ESP32-S3 LCD).
 
 ![The app running on a test photo, with the jello blob selected](docs/app.jpg)
 
-| EMA: liquid metaball | EMA: dandelion | Jello blob |
+| EMA: Liquid Metaball | EMA: Dandelion | EMA: Jello Blob |
 |---|---|---|
 | ![EMA liquid metaball in six posture states](docs/ema-liquid-states.jpg) | ![EMA dandelion in six posture states](docs/ema-dandelion-states.jpg) | ![Jello blob in six posture states](docs/blob-states.jpg) |
 
@@ -33,11 +33,32 @@ python3 serve.py
 Open http://localhost:8785, press **Start camera**, sit tall, and press **Calibrate**.
 Camera frames stay in the browser. The MediaPipe library does send usage metrics to Google (see its README).
 
-Pick a visual from the **Visual** dropdown (EMA liquid metaball by default); the external screen follows the choice, and
-it's remembered.
+Pick a visual from the **Visual** dropdown: **EMA: Jello Blob** (the default, and what every reload starts on),
+**EMA: Liquid Metaball**, **EMA: Particle Metaball** or **EMA: Dandelion**; the external screen follows the choice.
+
+**Colours** (under Visual; hidden for the dandelion, which keeps its own colours) sets the colours of the visual on
+screen; each visual keeps its own, ↺ resets only those, and they're remembered and sent to the Pi over Bluetooth.
+- **Jello blob**: three picks, **Trunk** (slumping shows this colour, leaning back a lighter shade of it), **Head & side**
+  (forward head, and a lighter shade for side balance) and **Shoulders**. `src/palette.js` turns them into the seven
+  colours the blob uses, copying how today's colours relate to each other, so the default picks (indigo, amber, hot
+  pink) give the original look. **Good posture** is automatic (the middle of the widest gap between the picks' hues)
+  unless chosen on its strip, which blocks hues within 30° of a pick; poor health is the good-posture colour drained to
+  a muddy grey.
+- **Liquid and particle metaball**: three colours of their own, **1, 2, 3**, which replace the built-in ones (a bar under
+  them shows how they blend). The particle runs 1 → 2 → 3 from one side of the form to the other; the liquid from the
+  thin edge (and the faint rim) through the middle to the thick core, with a fourth ink colour blended between middle
+  and core. Posture pulls the form toward them (at most 30%): slumping → 1 (leaning back: a lighter shade), shoulders →
+  2, forward head → 3 (side balance: a lighter shade). Poor health is always the murky olive. The defaults are the
+  built-in colours (particle blue, pink, orange; liquid cyan, blue-violet, red), so they look as before. The colours
+  never stand still: the liquid's ink is stirred round, billows and sinks like ink dropped in water, and the particle's
+  gradient turns round the form while its colour patches flow.
+
+A colour that is too dark, too light or too grey is gently adjusted (a white dot on the swatch, the reason underneath),
+and colours that look alike get a warning; the metaballs show only the white dot, no text.
 
 URL options: `?visual=ema-liquid|ema-grain|ema-dandelion|blob`, `?model=lite|full|heavy` (lite is the default; heavy is more accurate but slower, and calibration is kept per model), `?hz=15` (inference rate), `?studymin=22` (study session length, shorten for a dry run),
-`?src=front-man&autocal=1` (run on a test photo instead of the webcam),
+`?src=front-man&autocal=1` (run on a test photo instead of the webcam; `visual`, `src` and `autocal` apply once and are then
+cleared from the address bar, so a reload starts on the jello blob with the Webcam source and the camera off),
 `?display=pi|esp32`, `?pi=10.12.194.1` (the Pi's address), `?connect=1` (connect to the Pi on load), `?dispfps=30`,
 `?mainfps=30` (this window's frame rate while streaming), `?flip=none|v|h|both` (stream orientation), `?zoom=1.5` (a fixed framing for the external screen instead of the automatic one).
 `bench.html` benchmarks the three models on the test photos.
@@ -121,6 +142,7 @@ project are in `wrangler.toml`.
 | `src/visuals.js` | registry of visuals for the **Visual** dropdown; only the selected one is loaded |
 | `src/ema.js` | EMA visuals (liquid/particle metaball, dandelion), by Jihoon Park; framed to the form's current size |
 | `src/blob.js` | raymarched jello blob (same `setTarget` contract); main view capped at 0.3 MP to keep it fast |
+| `src/palette.js` | the **Colours** row's rule: the blob's three picks (and good posture, if chosen) → its seven colours; each metaball's three → its own colours and posture tints |
 | `src/display.js` | renders the selected visual's view for an external screen and streams it as JPEG frames: WebSocket to the Pi, or Web Serial to the ESP32 |
 | `src/main.js` | camera, calibration, inference timer, UI |
 | `serve.py` | local web server that keeps the browser from running stale code, and saves study data to `data/` |
@@ -165,8 +187,10 @@ Calibrating each session also absorbs small changes in the laptop, chair or scre
 checks in `summary.json` still show if the setup moved.
 
 **What the artifact shows:** the live posture (smoothed only by the One Euro filter), so it responds within seconds; the
-blob's slow wellness is a 45 s average of the live score. The EMA visuals add their own gentle glide (about half-way in
-4 s, settled in about 10 s).
+blob's slow wellness is a 45 s average of the live score. The metaballs and the dandelion follow posture like the
+jello blob's springs, 1.2× slower (moving at once, about half-way in 0.5 s, settled in about 1.1 s; the blob: 0.4 s and
+0.9 s). On every visual you can drag to turn the
+view, scroll to zoom and right-drag to pan (the external screen keeps the front view).
 
 **The study model** (`SETTINGS` in `src/pipeline.js`) runs alongside and is what the scored CSVs record every second;
 it doesn't drive the artifact:
@@ -255,8 +279,8 @@ the app reconnects by itself; reloading the page needs Connect again, without th
 How it works: `pi/posture_ble.py` (BlueZ over D-Bus) makes the Pi a Bluetooth LE peripheral named "Posture Buddy" and
 passes each write to `posture_display.py` (UDP on the Pi), which hands it to the screen page (`/live` WebSocket); the
 page loads `pi/live.js` and draws the selected visual with the same framing, orientation and brightness as the stream.
-Messages: posture = ten int16 values (20 bytes, fits one default Bluetooth packet), settings = 4 bytes (visual,
-orientation, brightness), and the Pi notifies its drawing rate and size once a second. Whichever way sent something
+Messages: posture = ten int16 values (20 bytes, fits one default Bluetooth packet), settings = 15 bytes (visual,
+orientation, brightness, and the **Colours** of the visual on screen; a Pi with older code reads only the first 4), and the Pi notifies its drawing rate and size once a second. Whichever way sent something
 last is what the screen shows, so the USB stream still works alongside.
 
 The Pi 5's GPU can't draw the heavier visuals at full screen size (1080×1920: blob 3 fps, liquid metaball 3), so each is
@@ -292,9 +316,9 @@ The SPI clock is 80 MHz. If the image shows noise or wrong colours, set `SPI_HZ`
 
 | posture dimension | frontal-camera signal | EMA liquid metaball | EMA dandelion | jello blob |
 |---|---|---|---|---|
-| Trunk slump / recline (spine ⟂ thighs) | shoulders sink + get nearer the camera | flows down into a puddle | stem bows toward you from low down / bends away | curls into a bean and turns indigo / arches back and turns sky blue |
+| Trunk slump / recline (spine ⟂ thighs) | shoulders sink + get nearer the camera | flows down into a puddle | stem bows toward you from low down / bends away | curls into a bean and turns indigo / arches back and turns sky blue (default colours: see **Colours**) |
 | Ear–shoulder–hip stack | hips aren't visible, so inferred from head + trunk | metaballs scatter | (combined: the bow and the nod) | (combined) |
-| Side balance (weight) | shoulder-line tilt + sideways shift | leans and pours toward the lean | wind pushes the stem toward the lean; the floating seeds drift with it | jelly pools to one side and tips over, turns lemon |
+| Side balance (weight) | shoulder-line tilt + sideways shift | leans and pours toward the lean | wind pushes the stem toward the lean; the floating seeds drift that way, the wind picking up within about half a second, without ever jumping | jelly pools to one side and tips over, turns lemon |
 | Forward head | ear-above-shoulder height ÷ shoulder width shrinks; head grows relative to shoulders; 3D ear-vs-shoulder depth | pinched at the waist | top of the stem curves and the head tips toward you | top lobe swells and droops, turns amber; head roll tilts the face |
 | Shoulders protracted / raised | 3D shoulder span narrows; shoulders rise relative to ears | frosted and milky | rolled forward: seeds bundle up; raised: seeds lift off and hover, as if about to fly away | droplets bud off and rise above it, turns pink |
 | Sustained posture (45 s average) | — | liquid: the skin ripples and shimmers; particle: fine same-size sand packs along the rim and sprays off it, fading as it drifts out, and keeps breaking up below 30 (both sink and turn murky, never dim) | stem bends a little, green turns olive, seeds dull beige (never dims) | floating and smiling → sinks, sags, goes dull, frowns |

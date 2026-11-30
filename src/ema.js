@@ -9,6 +9,7 @@
 // the same model. The visual takes Posture Buddy's target (severities 0..1) and turns it into EMA's 0..100 scores the
 // same way their bridge (ema_live.js) does.
 import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const VS = `attribute vec2 aPos;
 void main(){ gl_Position = vec4(aPos, 0.0, 1.0); }`;
@@ -47,8 +48,13 @@ uniform float uDeep;       // health below 30, down to 0 (0..1): the particle's 
 uniform float uWilt;       // poor health over time 0..1: liquid ripples and shimmers, particle sheds loose sand (rim + spray); both murky
 uniform float uRtot;      // radius of the whole form's volume (core + today's metaballs): the ink's scale
 uniform float uComp;      // lengthening that gives back the volume the forward-head pinch takes (1 = none)
-uniform vec3  uTint;       // posture tint (jello blob palette)
+uniform vec3  uTint;       // posture tint (the person's colours)
 uniform float uTintAmt;
+uniform vec3  uMurky;      // poor health colour (the person's palette)
+uniform vec3  uBody0;      // the metaball's own colours: particle 1, 2, 3 across the form; liquid edge, middle,
+uniform vec3  uBody1;      // the blend between middle and core, core (the person's picks, or the built-in ones)
+uniform vec3  uBody2;
+uniform vec3  uBody3;
 
 uniform float SP;          // contour spacing (world units)
 
@@ -232,15 +238,21 @@ float vnoise(vec3 p){
 // ---------- particle surface: an airy, blurred gradient orb ----------
 // No hard outline and no grain: the ray gathers a soft density that is full inside the form and fades smoothly across
 // its boundary (a soft step of the distance to the surface), so the form looks out of focus and parts that are close
-// together melt into one glow. The colour is a soft blue-pink-orange gradient across the form, drifting slowly.
+// together melt into one glow. The colour is a soft gradient of the metaball's three colours across the form that
+// keeps moving: its direction turns round the form (and sways), and its colour patches are stirred and drift.
 vec3 grainColour(vec3 p){
   float R = max(uRtot, 0.05);
   vec3 q = (p - uC) / R;
-  float g = 0.5 + 0.38*dot(q, normalize(vec3(0.75, -0.55, 0.1)))
-          + 0.35 * (vnoise(q * 1.1 + vec3(0.0, uTime * 0.05, uTime * 0.03)) - 0.5)
-          + 0.12 * sin(uTime*0.06 + 1.7*q.x - 1.3*q.y);
+  float t = uTime;
+  float a = -0.633 + 0.16 * t + 0.5 * sin(0.13 * t);                      // one turn about every 40 s, swaying
+  vec3 dir = normalize(vec3(cos(a), sin(a), 0.1 + 0.25 * sin(0.07 * t)));
+  vec3 ph = t * vec3(0.31, 0.23, 0.27);
+  vec3 w = q + 0.45 * (sin(q.yzx * 1.9 + ph) - sin(ph));                 // stirred (not at the centre: never all one colour)
+  float g = 0.5 + 0.38 * dot(w, dir)
+          + 0.35 * (vnoise(w * 1.1 + t * vec3(0.09, 0.15, 0.12)) - 0.5)
+          + 0.12 * sin(t * 0.21 + 1.7 * w.x - 1.3 * w.y);
   g = clamp(g, 0.0, 1.0);
-  vec3 A = vec3(0.16, 0.30, 1.00), B = vec3(1.00, 0.36, 0.62), C = vec3(1.00, 0.62, 0.18);
+  vec3 A = uBody0, B = uBody1, C = uBody2;   // colours 1, 2, 3
   return mix(mix(A, B, smoothstep(-0.15, 0.7, g)), C, smoothstep(0.3, 1.15, g));   // wide, overlapping blends: no colour edges
 }
 float gEdge;   // particle grains: 1 inside the view, fading to 0 near its edge (set per pixel in main)
@@ -280,8 +292,8 @@ vec3 shadeGrainVolume(vec3 ro, vec3 rd, float t, float tEnd){
   gRim = accS / (3.5 * sw);
   vec3 c = cacc / max(acc, 1e-5);
   c = mix(c, vec3(0.80, 0.82, 0.92), 0.6*uFrost);                       // shoulder posture: paler, milkier
-  c = mix(c, uTint, uTintAmt);                                          // posture tint (jello blob palette)
-  c = mix(c, vec3(0.49, 0.45, 0.37), 0.55*uWilt);                       // poor health: murky olive
+  c = mix(c, uTint, uTintAmt);                                          // posture tint (the person's colours)
+  c = mix(c, uMurky, 0.55*uWilt);                       // poor health: murky olive
   float B = 1.0 - exp(-acc * 1.5 / R);
   return c * B * 1.2;   // poor health doesn't dim it: dimming means nobody in view
 }
@@ -289,18 +301,24 @@ vec3 shadeGrainVolume(vec3 ro, vec3 rd, float t, float tEnd){
 // ---------- liquid surface: clear water with a drop of ink diffusing inside ----------
 // The skin is almost invisible (a faint reflection and a thin bright rim, like the edge of a water drop); the colour
 // lives inside: soft clouds of ink, cyan at the thin edges through violet and magenta to a warm red core where the
-// form is thickest, drifting slowly as if the drop were still spreading through the water.
+// form is thickest, never still, like ink dropped in water: stirred round, billowing, sinking and spreading.
 float inkField(vec3 x){
   vec3 q = (x - uC) / max(uRtot, 0.05) * 1.3;                       // pattern scales with the form
-  q += 0.55 * sin(q.yzx * 1.7 + uTime * vec3(0.11, 0.07, 0.09));   // slow swirling (domain warp)
-  q.y -= uTime * 0.04;                                              // and a gentle drift, like ink still spreading
+  float t = uTime, r2 = dot(q.xz, q.xz);
+  // the water is stirred back and forth round the vertical axis (more near the middle) as the whole drop slowly turns
+  float ang = 0.12 * t + 0.9 * sin(0.17 * t + 0.8 * r2) / (1.0 + 0.5 * r2);
+  float cs = cos(ang), sn = sin(ang);
+  q.xz = mat2(cs, -sn, sn, cs) * q.xz;
+  q += 0.65 * sin(q.yzx * 1.6 + t * vec3(0.37, 0.29, 0.33));       // two layers of swirls billow at different speeds
+  q += 0.35 * sin(q.zxy * 2.7 - t * vec3(0.23, 0.41, 0.31));
+  q.y -= t * 0.12;                                                  // and the clouds keep sinking and spreading
   return 0.6 * vnoise(q) + 0.3 * vnoise(q * 2.1 + 3.7) + 0.1 * vnoise(q * 4.3 - 1.9);
 }
 vec3 inkColour(float h){
-  // cyan edge -> blue-violet -> magenta -> red core (the reference's palette)
-  vec3 c = mix(vec3(0.05, 0.85, 1.00), vec3(0.35, 0.22, 1.00), smoothstep(0.0, 0.40, h));
-  c = mix(c, vec3(1.00, 0.18, 0.80), smoothstep(0.35, 0.70, h));
-  c = mix(c, vec3(1.00, 0.12, 0.06), smoothstep(0.65, 1.00, h));
+  // the metaball's own colours: built in, cyan edge -> blue-violet -> magenta -> red core (the reference's palette)
+  vec3 c = mix(uBody0, uBody1, smoothstep(0.0, 0.40, h));   // edge -> middle
+  c = mix(c, uBody2, smoothstep(0.35, 0.70, h));               // -> the blend between middle and core
+  c = mix(c, uBody3, smoothstep(0.65, 1.00, h));               // -> core
   return c;
 }
 vec3 shadeLiquid(vec3 p, vec3 rd, vec3 n0, float tg){
@@ -337,11 +355,12 @@ vec3 shadeLiquid(vec3 p, vec3 rd, vec3 n0, float tg){
     float dens = (0.05 + 0.95 * pow(smoothstep(0.34, 0.82, f), 2.0)) * (0.35 + 0.65 * mid);   // clouds with clear water between
     acc += dens * ds;
     fsum += f * dens; wsum += dens;
-    swirl += inkColour(clamp(pow(thick * mid, 1.5) + (f - 0.5) * 1.0, 0.0, 1.0)) * dens;
+    swirl += inkColour(clamp(pow(thick * mid, 1.5) + (f - 0.5) * 1.6, 0.0, 1.0)) * dens;
   }
   float fm = inkField(q + ri * (0.5 * t));                            // the cloud at the middle of the drop
-  vec3 c = mix(inkColour(clamp(pow(thick, 1.8) * 1.05 + (fm - 0.5) * 0.9, 0.0, 1.0)), swirl / max(wsum, 1e-4), 0.3);
-  c = mix(c, uTint * 1.1, uTintAmt);                                  // posture tint (jello blob palette)
+  // the colours travel with the ink clouds more than they follow the drop's thickness
+  vec3 c = mix(inkColour(clamp(pow(thick, 1.8) * 1.05 + (fm - 0.5) * 1.7, 0.0, 1.0)), swirl / max(wsum, 1e-4), 0.65);
+  c = mix(c, uTint * 1.1, uTintAmt);                                  // posture tint (the person's colours)
   c = mix(c, vec3(0.8, 0.82, 0.9), 0.55 * uFrost);                    // shoulder posture: milky
   float alpha = 1.0 - exp(-acc * (1.1 + 1.5 * uFrost) / R);           // thin or clear parts see-through; ink clouds glow
   vec3 ink = c * alpha * 2.2;
@@ -350,12 +369,12 @@ vec3 shadeLiquid(vec3 p, vec3 rd, vec3 n0, float tg){
   vec3 col = ink;
   col += env(reflect(rd, n)) * fres * 0.35;
   col += vec3(0.85, 0.9, 1.0) * pow(1.0 - cosi, 7.0) * 0.35;
-  col += vec3(0.1, 0.8, 1.0) * pow(1.0 - cosi, 3.0) * 0.28 * (1.0 - 0.6*uFrost);   // soft cyan where the drop thins out
+  col += uBody0 * pow(1.0 - cosi, 3.0) * 0.28 * (1.0 - 0.6*uFrost);   // the edge colour where the drop thins out
   vec3 key = normalize(vec3(-0.4, 0.9, 0.5));
   col += vec3(1.0) * pow(max(dot(reflect(rd, n), key), 0.0), mix(160.0, 14.0, uFrost)) * mix(0.9, 0.25, uFrost);
 
   float lum = dot(col, vec3(0.299, 0.587, 0.114));
-  col = mix(col, vec3(0.49, 0.45, 0.37) * lum * 1.8, 0.4*uWilt);   // poor health: murky (not dimmer: dimming means nobody in view)
+  col = mix(col, uMurky * lum * 1.8, 0.4*uWilt);   // poor health: murky (not dimmer: dimming means nobody in view)
   return 1.0 - exp(-col * 1.25);                                               // soft tone map: highlights glow, don't clip
 }
 
@@ -424,7 +443,7 @@ vec4 sandGrains(vec2 uv, vec3 ww, vec3 uu, vec3 vv){
   vec3 c = grainColour(gMinP);                                       // the body's colour there, as murky as the body
   c = mix(c, vec3(0.80, 0.82, 0.92), 0.6*uFrost);
   c = mix(c, uTint, uTintAmt);
-  c = mix(c, vec3(0.49, 0.45, 0.37), 0.55*wb);
+  c = mix(c, uMurky, 0.55*wb);
   return vec4(c, a);
 }
 
@@ -495,14 +514,15 @@ void main(){
 
 
   // liquid: a soft cyan glow just outside the outline, so the drop's edge diffuses into the dark like ink in water
-  if (uGrain < 0.5 && uSurface > 0.5 && uSurface < 1.5 && tFirst > 1e8 && minD < 1e8) col += vec3(0.1, 0.75, 1.0) * 0.22 * exp(-max(minD, 0.0) / (0.05 * max(uRtot, 0.05) + 0.01));   // (doesn't fade with poor health)
+  if (uGrain < 0.5 && uSurface > 0.5 && uSurface < 1.5 && tFirst > 1e8 && minD < 1e8) col += uBody0 * 0.22 * exp(-max(minD, 0.0) / (0.05 * max(uRtot, 0.05) + 0.01));   // (doesn't fade with poor health)
   col *= uBright;
   gl_FragColor = vec4(min(col, 1.0), 1.0);
 }`;
 
 // One EMA instance: the desk-time model, motion smoothing and both renderers (metaball on glCanvas, dandelion on
-// pcCanvas). With `shared`, it draws another instance's model instead of keeping its own.
-function createEma({ glCanvas, pcCanvas, view, shared = null }) {
+// pcCanvas). With `shared`, it draws another instance's model instead of keeping its own. orbit: the person's turn,
+// tilt, zoom and pan of the main view (EmaVisual's mouse control); none for the external screen, which keeps the front.
+function createEma({ glCanvas, pcCanvas, view, shared = null, orbit = null }) {
   const BALL_SECONDS  = 20 * 60;      // one metaball per 20 min at the desk
   const MAX_PER_DAY   = 24;           // 8 h cap
   // The dandelion, "turning back time": each day starts with all its seeds scattered in the air, and time at the desk
@@ -512,18 +532,22 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   const R_MAX         = 0.72;         // size unit: a full week (7 × 24 + 1 units) would fill this radius (kept from the
                                      // week model, so the metaballs' one-day form looks as it always has)
   const R_UNIT        = R_MAX / Math.cbrt(7 * MAX_PER_DAY + 1);
-  // Motion (real seconds, independent of the time-simulator speed). The shape starts moving as soon as
-  // a score changes, but glides there slowly with an eased start and stop, so ML noise never shows as shiver.
+  // Motion (real seconds, independent of the time-simulator speed): each channel follows its score like the jello
+  // blob's critically damped springs (src/blob.js Spring, stiffness k; as a glide time, 2 / sqrt(k)), with posture a
+  // little slower (pace): moving at once, about half way in 0.5 s, settled in about 1.1 s (the blob: 0.4 s, 0.9 s).
+  // The One Euro filter in the pipeline hides the camera's jitter, as it does for the blob. Health stays slow: its
+  // input is a 45 s average.
+  const KT = k => 2 / Math.sqrt(k);
   const MOTION = {
-    inputTau:  1.2,    // low-pass on incoming scores: removes frame-to-frame ML noise
-    deadband:  0.035,  // changes smaller than ~2 score points do not retarget the shape…
-    creep:     25,     // …they only drift in very slowly
-    metaball:  5.6,    // glide time for metaball geometry: starts in ≈1.3 s, half way ≈6.5 s, settled ≈18 s
-    dandelion: 5.0,    // glide time for the dandelion: slow and continuous, settled ≈18 s
-    calm:      1,      // Motion slider: 0.5 (more responsive) … 2 (calmer)
+    times: { trunk: KT(18), recline: KT(18), tilt: KT(18), stack: KT(20), head: KT(22), roll: KT(22), stilt: KT(22),
+             prot: KT(22), shoulder: KT(22), elevL: KT(30), elevR: KT(30), wilt: KT(2), deep: KT(2), away: KT(6) },
+    pace: 1.2,         // posture 1.2x slower than the blob (after user testing: at the blob's speed the forms looked jumpy)
+    calm: 1,           // Motion slider: 0.5 (more responsive) … 2 (calmer)
   };
   const IDEAL = 90, WORST = 30;
   const MAX_TILT      = 50 * Math.PI / 180;
+  const ORBIT0 = { az: 0, el: orbitStart(view), el0: orbitStart(view), zoom: 1, pan: [0, 0, 0] };   // the view as it starts (no mouse)
+  const O = () => orbit ?? ORBIT0;
 
   const dev   = s => Math.min(1, Math.max(0, (IDEAL - s) / (IDEAL - WORST)));
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -577,10 +601,10 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     }
   }
 
-  // ---- Motion: score → filtered → deadbanded target → eased glide (critically damped, no overshoot) ----
+  // ---- Motion: score → eased glide (critically damped, no overshoot), at the jello blob's speed ----
   const MO_KEYS = ['trunk','stack','head','shoulder','tilt','recline','prot','elevL','elevR','roll','stilt','wilt','deep','away'];
   const mo = shared ? shared.mo : {};
-  if (!shared) for (const k of MO_KEYS) mo[k] = { f:0, t:0, x:0, v:0 };       // filtered, target, shown value, velocity
+  if (!shared) for (const k of MO_KEYS) mo[k] = { t:0, x:0, v:0 };       // target, shown value, velocity
   // lean direction blends smoothly through the centre, so a noisy lean near 0 cannot flip the tilt side
   // Metaballs (surface < 2) take the raw parameters across their full range, as the jello blob does; the dandelion
   // keeps EMA's scores with its IDEAL..WORST band.
@@ -615,30 +639,25 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     const c = x - target, tmp = (v + w * c) * dt;
     return [target + (c + tmp) * e, (v - w * tmp) * e];
   }
-  const glideTime = () => (view.surface >= 2 ? MOTION.dandelion : MOTION.metaball) * MOTION.calm;
+  const glideTime = k => MOTION.times[k] * (k === 'wilt' || k === 'deep' || k === 'away' ? 1 : MOTION.pace) * MOTION.calm;
   function motionTick(dt){
     if (dt <= 0) return;
-    const time = glideTime();
-    const a = 1 - Math.exp(-dt / (MOTION.inputTau * MOTION.calm));
-    const creep = 1 - Math.exp(-dt / MOTION.creep);
     for (const k of MO_KEYS){
       const m = mo[k];
-      m.f += (rawDev(k) - m.f) * a;
-      const db = MOTION.deadband * ((k === 'tilt' || k === 'roll' || k === 'stilt') ? MAX_TILT : 1);
-      if (Math.abs(m.f - m.t) > db) m.t = m.f; else m.t += (m.f - m.t) * creep;
-      [m.x, m.v] = glide(m.x, m.v, m.t, time, dt);
+      m.t = rawDev(k);
+      [m.x, m.v] = glide(m.x, m.v, m.t, glideTime(k), dt);
       sm[k] = m.x;
     }
-    // metaballs gather/scatter on the same eased glide (each ball a little faster or slower)
+    // metaballs gather/scatter as ear-shoulder-hip glides (each ball a little faster or slower)
     const target = 1 - mo.stack.t;
     for (const b of S.balls){
       if (b.leaving) continue;
-      [b.g, b.gv] = glide(b.g, b.gv || 0, target, time / b.rate, dt);
+      [b.g, b.gv] = glide(b.g, b.gv || 0, target, glideTime('stack') / b.rate, dt);
       b.g = clamp(b.g, 0, 1);
     }
   }
   function settleMotion(){                                     // jump straight to the current scores (stills, presets)
-    for (const k of MO_KEYS){ const m = mo[k]; m.f = m.t = m.x = rawDev(k); m.v = 0; sm[k] = m.x; }
+    for (const k of MO_KEYS){ const m = mo[k]; m.t = m.x = rawDev(k); m.v = 0; sm[k] = m.x; }
     for (const b of S.balls){ if (!b.leaving){ b.g = 1 - mo.stack.t; b.gv = 0; } }
     S.homeShown = S.home;
   }
@@ -690,7 +709,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
   gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
   const U = {};
   for (const n of ['uRes','uRo','uTa','uC','uBalls','uN','uBound','uRunit','uRc','uExt','uTrunk','uHead','uSag',
-                   'uTilt','uBright','uLineHW','uTime','uMode','uColA','uColB','SP','uSurface','uShear','uFocal','uFrost','uGrain','uRecline','uRoll','uSTilt','uWilt','uDeep','uTint','uTintAmt','uComp','uRtot']) U[n] = gl.getUniformLocation(prog, n);
+                   'uTilt','uBright','uLineHW','uTime','uMode','uColA','uColB','SP','uSurface','uShear','uFocal','uFrost','uGrain','uRecline','uRoll','uSTilt','uWilt','uDeep','uTint','uTintAmt','uMurky','uBody0','uBody1','uBody2','uBody3','uComp','uRtot']) U[n] = gl.getUniformLocation(prog, n);
 
   const ballBuf = new Float32Array(31 * 4);
 
@@ -889,13 +908,15 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     fit.focal = fit.focal === null ? wantFocal : fit.focal + (wantFocal - fit.focal) * k;
     fit.y = fit.y === null ? midY : fit.y + (midY - fit.y) * k;
     fit.t = tReal;
-    const focal = Math.min(40, Math.max(0.5, fit.focal * view.focal / 1.9));
+    const o = O(), focal = Math.min(40, Math.max(0.5, fit.focal * view.focal / 1.9)) * o.zoom;
 
-    // ---- camera ----
-    const camA = view.spin ? Math.sin(tReal * 0.05) * 0.5 : 0;
-    const dist = 5.0;
-    const ro = [Math.sin(camA) * dist, fit.y + 0.8, Math.cos(camA) * dist];
+    // ---- camera: the slow sway, plus the person's turn, tilt, zoom (focal, above) and pan (main view only) ----
+    const camA = (view.spin ? Math.sin(tReal * 0.05) * 0.5 : 0) + o.az;
+    const dist = 5.0, R = Math.hypot(dist, 0.8);
+    const ta = [o.pan[0], fit.y + o.pan[1], o.pan[2]];
+    const ro = [ta[0] + Math.sin(camA) * Math.cos(o.el) * R, ta[1] + Math.sin(o.el) * R, ta[2] + Math.cos(camA) * Math.cos(o.el) * R];
     const H = Math.min(canvas.width, canvas.height);   // Posture Buddy: line width from the shorter side
+    if (orbit) orbit.tanHalf = canvas.height / H / focal;   // what the view shows, for panning at the mouse's pace
     const pxWorld = dist * 2 / (focal * H);
     gl.uniform1f(U.uFocal, focal);
     const lineHW = Math.min(0.32, 0.75 * pxWorld / view.sp);
@@ -904,7 +925,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.uniform2f(U.uRes, canvas.width, canvas.height);
     gl.uniform3f(U.uRo, ro[0], ro[1], ro[2]);
-    gl.uniform3f(U.uTa, 0, fit.y, 0);
+    gl.uniform3f(U.uTa, ta[0], ta[1], ta[2]);
     gl.uniform3f(U.uC, 0, cy, 0);
     gl.uniform4fv(U.uBalls, ballBuf);
     gl.uniform1i(U.uN, n);
@@ -933,13 +954,16 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     gl.uniform1f(U.uWilt, sm.wilt);
     gl.uniform1f(U.uDeep, sm.deep);
     gl.uniform1f(U.uComp, pinchComp(sm.head, Rc, 1 + sm.trunk, 1 + sm.recline));
-    // posture tint from the jello blob's palette (slump, lean back, head, side, shoulders), blended by strength, at most 30%
-    const TW = [[[0.29, 0.32, 0.85], sm.trunk], [[0.35, 0.72, 0.94], sm.recline], [[0.96, 0.65, 0.25], sm.head],
-                [[0.95, 0.83, 0.36], Math.abs(sm.tilt) / MAX_TILT], [[1.0, 0.44, 0.57], Math.max(sm.prot, sm.elevL, sm.elevR)]];
+    // posture tint from the person's colours (slump, lean back, head, side, shoulders), blended by strength, at most 30%
+    const TW = [[TINT.slump, sm.trunk], [TINT.recline, sm.recline], [TINT.head, sm.head],
+                [TINT.lean, Math.abs(sm.tilt) / MAX_TILT], [TINT.tense, Math.max(sm.prot, sm.elevL, sm.elevR)]];
     let tw = 0, tpeak = 0; const tc = [0, 0, 0];
     for (const [c, w] of TW) { tc[0] += c[0] * w; tc[1] += c[1] * w; tc[2] += c[2] * w; tw += w; tpeak = Math.max(tpeak, w); }
     if (tw > 1e-3) gl.uniform3f(U.uTint, tc[0] / tw, tc[1] / tw, tc[2] / tw); else gl.uniform3f(U.uTint, 1, 1, 1);
     gl.uniform1f(U.uTintAmt, 0.3 * ss(0, 0.7, tpeak));
+    gl.uniform3fv(U.uMurky, TINT.murky);
+    const body = BODY[view.grain ? "grain" : "liquid"];
+    gl.uniform3fv(U.uBody0, body[0]); gl.uniform3fv(U.uBody1, body[1]); gl.uniform3fv(U.uBody2, body[2]); gl.uniform3fv(U.uBody3, body[3]);
     gl.uniform1f(U.uShear, view.surface ? 0.7 : 0.0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -977,16 +1001,24 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
     // framing: as before, an envelope of every posture at full strength keeps the camera still and the foot in place
     const PFIT = 0.92, PFIT_EASE = 3.0, PLANT_SCALE = 1.25;
     let fitZ = 1, fitX = 0, fitY = 0, fitT = null, box = null, measuring = false, env = null;
+    // The seeds in the air feel a wind of their own (the plant itself answers side balance at once): it builds up and
+    // dies down over AIR_EASE seconds and moves them on from where they are (an accumulated phase), so a lean speeds
+    // their drift up without ever making them jump or race across the view. Values chosen by Jihoon in the prototype
+    // (wind strength 1.5 = AIR_GUST 1.5x the old 0.012, picks up over 0.5 s, seeds lean 0.4).
+    const AIR_EASE = 0.5, AIR_DRIFT = 0.004, AIR_GUST = 0.018, AIR_LEAN = 0.4;   // drift: view widths a second
+    let airWind = 0, airPhase = 0, airT = null;
     const grow = p => { if (box) { box[0] = Math.min(box[0], p[0]); box[1] = Math.max(box[1], p[0]); box[2] = Math.min(box[2], p[1]); box[3] = Math.max(box[3], p[1]); } };
     // The view swings slowly from side to side (SWAY either way, once every SWAY_S seconds), so a bend toward or away
     // from you (slump, leaning back, forward head) shows its curve from a little to the side.
     const SWAY = 24 * DEG, SWAY_S = 28;
     const swayAt = t => SWAY * Math.sin(6.2832 * t / SWAY_S);
-    function makeCamera(az = 0){
+    // o: the person's turn, tilt, zoom and pan (main view only; the framing is measured without it).
+    function makeCamera(az = 0, o = null){
       const W = pc.width, H = pc.height, M = Math.min(W, H);
-      const target = [0, 0.72, 0], D = 4.3, el = 16 * DEG, foc = 2.85 * view.focal / 1.9;
+      const target = V.add([0, 0.72, 0], o ? o.pan : [0, 0, 0]), D = 4.3, el = o ? o.el : 16 * DEG, foc = 2.85 * view.focal / 1.9;
       const C = V.add(target, [Math.sin(az)*Math.cos(el)*D, Math.sin(el)*D, Math.cos(az)*Math.cos(el)*D]);
-      const f = V.norm(V.sub(target, C)), r = V.norm(V.cross(f, UP)), u = V.cross(r, f), k = fitZ * foc * M / 2;
+      const f = V.norm(V.sub(target, C)), r = V.norm(V.cross(f, UP)), u = V.cross(r, f), k = fitZ * foc * M / 2 * (o ? o.zoom : 1);
+      if (o) o.tanHalf = H / 2 / k;   // what the view shows, for panning at the mouse's pace
       return { project(p){ const q = V.sub(p, C); const z = V.dot(q, f); return [W/2 + fitX + k*V.dot(q, r)/z, H/2 + fitY - k*V.dot(q, u)/z, z]; },
                scale: z => k / z };
     }
@@ -1088,18 +1120,18 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       return { base, tip, fil, lifted: k };
     }
     // One seed in the air (screen): far off across the whole view, small and faint the further it is, drifting with
-    // the wind and shimmering slowly.
+    // the air's gentle wind and shimmering slowly.
     function airSeed(i, t, W, H, o){
       const h3 = rnd(i, 3), h4 = rnd(i, 4), h5 = rnd(i, 5), h6 = rnd(i, 6);
       const k = 0.3 + 0.7 * Math.pow(rnd(i, 9), 1.7);           // nearness: most are far, small and faint
-      const x = frac(rnd(i, 7) + o.drift * t * (0.5 + 0.5 * k) + 0.015 * Math.sin(t * 0.13 + h3 * 6));
+      const x = frac(rnd(i, 7) + o.airPhase * (0.5 + 0.5 * k) + 0.015 * Math.sin(t * 0.13 + h3 * 6));
       const y = 0.04 + 0.86 * rnd(i, 8) + 0.02 * Math.sin(t * 0.11 + h4 * 6);
       let X = x * W, Y = y * H;
       X = o.head2[0] + (X - o.head2[0]) * (1 + 0.35 * o.away);     // nobody in view: they drift further out
       Y = o.head2[1] + (Y - o.head2[1]) * (1 + 0.35 * o.away);
       const edge = ss(0, 0.05, x) * ss(1, 0.95, x);
       const s = o.Rpx * 0.42 * k;
-      const lean = 0.22 * Math.sin(t * 0.27 + h5 * 6) + 0.35 * o.windX;
+      const lean = 0.22 * Math.sin(t * 0.27 + h5 * 6) + 0.35 * o.airLean;
       const up = [Math.sin(lean), -Math.cos(lean)];
       const tip = [X, Y], base = [X - up[0] * s * 0.9, Y - up[1] * s * 0.9], fil = [];
       for (let f = 0; f < 7; f++){ const a = (f / 6 - 0.5) * 2.2 + lean; fil.push([X + Math.sin(a) * s * 0.55, Y - Math.cos(a) * s * 0.55]); }
@@ -1168,7 +1200,13 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       // the seeds
       const fold = clamp(0.8 * (p.prot || 0) + 0.45 * away, 0, 0.9);
       const o = { cosMax: Math.cos(150 * DEG), fold, sag: p.trunk, lift: (p.elev || 0) * (1 - away), open: 0.95 * (1 - 0.6 * fold),
-                  windX: p.tilt / MAX_TILT, drift: 0.004 + 0.012 * p.tilt / MAX_TILT, head2: cP, Rpx, away };
+                  windX: p.tilt / MAX_TILT, head2: cP, Rpx, away };
+      if (!measuring) {   // the air's wind (a still jumps straight to it)
+        const dtw = airT === null ? 0 : clamp(t - airT, 0, 0.2); airT = t;
+        airWind = snap ? p.tilt / MAX_TILT : airWind + (p.tilt / MAX_TILT - airWind) * (1 - Math.exp(-dtw / AIR_EASE));
+        airPhase += (AIR_DRIFT + AIR_GUST * airWind) * dtw;
+      }
+      o.airPhase = airPhase; o.airLean = AIR_LEAN * airWind;
       const W = pc.width, H = pc.height;
       for (let i = 0; i < SEEDS; i++){
         const rank = (i * 29) % SEEDS;
@@ -1240,7 +1278,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, pc.width, pc.height);
       const e = envelope();
-      cam = makeCamera(view.swing === false ? 0 : swayAt(tReal));
+      cam = makeCamera((view.swing === false ? 0 : swayAt(tReal)) + O().az, O());
       const p = { trunk:sm.trunk, recline:sm.recline, head:sm.head, tilt:sm.tilt, prot:sm.prot, elev:Math.max(sm.elevL, sm.elevR), wilt:sm.wilt, away:sm.away };
       colours(p.wilt);
       const solids = [];
@@ -1267,7 +1305,7 @@ function createEma({ glCanvas, pcCanvas, view, shared = null }) {
       if (e[1] > e[0] && e[3] > e[2]) {       // ease the framing toward the envelope (as before)
         const W = pc.width, H = pc.height;
         const u = [...e];
-        if (b[1] > b[0]) {
+        if (b[1] > b[0] && !orbitMoved(O())) {   // (not while the person has turned or zoomed the view: it would fight them)
           const un = (v, c, o) => c + (v - c - o) / fitZ;
           u[0] = Math.min(u[0], un(b[0], W/2, fitX)); u[1] = Math.max(u[1], un(b[1], W/2, fitX));
           u[2] = Math.min(u[2], un(b[2], H/2, fitY)); u[3] = Math.max(u[3], un(b[3], H/2, fitY));
@@ -1315,9 +1353,32 @@ export function toEma(s) {
   };
 }
 
+// The mouse orbit's starting elevation: the metaballs' camera sits 0.8 above its target at 5 away; the dandelion's is
+// 16° above. orbitMoved: whether the person has turned, tilted, zoomed or panned the view.
+const orbitStart = view => view.surface >= 2 ? 16 * Math.PI / 180 : Math.atan2(0.8, 5.0);
+const orbitMoved = o => Math.abs(o.az) > 1e-3 || Math.abs(o.el - o.el0) > 1e-3 || Math.abs(o.zoom - 1) > 1e-3 || o.pan.some(x => Math.abs(x) > 1e-3);
+
 const SURFACE = { liquid: 1, grain: 1, contour: 0, dandelion: 2 };
 
+// The metaballs' posture tints and poor-health colour, as 0..1 sRGB: today's defaults until EmaVisual.setPalette gives
+// the person's (src/palette.js deriveMeta). The dandelion doesn't use them; it keeps its own colours.
+const rgb01 = h => [(h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255];
+const TINT = { slump: rgb01(0x4a52d8), recline: rgb01(0x58b7f0), head: rgb01(0xf5a540), lean: rgb01(0xf2d45c), tense: rgb01(0xff6f91), murky: rgb01(0x7d735e) };
+// The metaballs' own colours (0..1 sRGB): the built-in ones until the person picks (src/palette.js deriveMeta). The
+// particle uses the first three; the liquid all four (edge, middle, the blend between middle and core, core).
+const BODY = {
+  grain: [[0.16, 0.30, 1.00], [1.00, 0.36, 0.62], [1.00, 0.62, 0.18], [1.00, 0.62, 0.18]],
+  liquid: [[0.05, 0.85, 1.00], [0.35, 0.22, 1.00], [1.00, 0.18, 0.80], [1.00, 0.12, 0.06]],
+};
+
 export class EmaVisual {
+  // The person's colours (src/palette.js deriveMeta): the posture tints, poor health, and body: { grain | liquid:
+  // [four 0xRRGGBB] }, the metaball's own colours.
+  static setPalette(hexes) {
+    for (const k in TINT) if (hexes[k] != null) TINT[k] = rgb01(hexes[k]);
+    for (const s in BODY) if (hexes.body?.[s]) BODY[s] = hexes.body[s].map(rgb01);
+  }
+
   // surface: "liquid" | "grain" | "contour" | "dandelion"
   // maxPixels caps the drawing buffer. The metaballs draw sharp (up to 2.4 MP, the screen's pixel ratio up to 2) and
   // step their resolution down and back up to hold a smooth frame rate (adapt below). The dandelion is fine line art, so
@@ -1335,7 +1396,20 @@ export class EmaVisual {
     this.glCanvas = canvas(); this.pcCanvas = canvas();
     (this.plant ? this.glCanvas : this.pcCanvas).style.display = "none";
     container.append(this.glCanvas, this.pcCanvas);
-    this.ema = createEma({ glCanvas: this.glCanvas, pcCanvas: this.pcCanvas, view: this.view });
+    // Mouse: drag to turn the view, scroll to zoom, right-drag (or two fingers) to pan, as on the jello blob: the same
+    // OrbitControls, on a stand-in camera whose angles, distance and target the main view copies each frame. The
+    // external screen keeps the front view.
+    const el0 = orbitStart(this.view), R0 = this.orbitR = this.plant ? 4.3 : Math.hypot(5.0, 0.8);
+    this.orbit = { az: 0, el: el0, el0, zoom: 1, pan: [0, 0, 0], tanHalf: 0 };
+    this.orbitCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+    this.orbitCam.position.set(0, R0 * Math.sin(el0), R0 * Math.cos(el0));
+    const oc = this.controls = new OrbitControls(this.orbitCam, this.plant ? this.pcCanvas : this.glCanvas);
+    oc.enableDamping = true;
+    oc.minDistance = R0 / 2; oc.maxDistance = R0 * 2;   // about half to double, as the blob (2.5-12 around 5.5)
+    oc.minPolarAngle = Math.PI / 2 - 80 * Math.PI / 180;            // up to 80° above the ground (never over the top)
+    oc.maxPolarAngle = Math.PI / 2 - (el0 - 20 * Math.PI / 180);    // down to 20° below where it starts
+    oc.update();
+    this.ema = createEma({ glCanvas: this.glCanvas, pcCanvas: this.pcCanvas, view: this.view, orbit: this.orbit });
     this.ema.S.speed = 1;          // the desk-time model runs in real time
     this.time = 0;
     // The external screen (display.js) adjusts this camera's aspect and field of view; EMA frames itself instead.
@@ -1389,7 +1463,19 @@ export class EmaVisual {
     const now = performance.now();
     if (this._lastRender) this.#adaptRes((now - this._lastRender) / 1000);   // only frames actually drawn count
     this._lastRender = now;
+    this.#readOrbit();
     this.#draw(this.ema);
+  }
+
+  // The mouse control's stand-in camera -> the main view's turn, tilt, zoom and pan. Its field of view follows what the
+  // view shows, so a pan moves the form with the mouse, as on the blob.
+  #readOrbit() {
+    const o = this.orbit, cam = this.orbitCam, c = cam.position, t = this.controls.target;
+    if (o.tanHalf > 0) { const fov = 2 * Math.atan(o.tanHalf * o.zoom) * 180 / Math.PI; if (Math.abs(fov - cam.fov) > 1e-3) { cam.fov = fov; cam.updateProjectionMatrix(); } }
+    this.controls.update();
+    const dx = c.x - t.x, dy = c.y - t.y, dz = c.z - t.z, r = Math.hypot(dx, dy, dz);
+    o.az = Math.atan2(dx, dz); o.el = Math.asin(dy / r); o.zoom = this.orbitR / r;
+    o.pan[0] = t.x; o.pan[1] = t.y; o.pan[2] = t.z;
   }
 
   // For stills (docs/shots.html): jump straight to the current scores.
@@ -1423,6 +1509,7 @@ export class EmaVisual {
 
   dispose() {
     removeEventListener("resize", this._onResize);
+    this.controls.dispose();
     for (const e of [this.ema, this.lcd?.e]) e?.gl.getExtension("WEBGL_lose_context")?.loseContext();
     this.lcd?.tex.dispose(); this.lcd?.mat.dispose();
     this.glCanvas.remove(); this.pcCanvas.remove();

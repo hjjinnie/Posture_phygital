@@ -5,8 +5,16 @@ import { STUDY, Recorder, conditionFor, suggestedOrder, rescoreParticipant, save
   loadParticipant, saveParticipant, setStorage, checkStorage, downloadParticipant, takeKeyFromLink, copyShareLink } from "./study.js";
 import { VISUALS, DEFAULT_VISUAL, RETIRED_VISUALS } from "./visuals.js";
 import { DisplayLink, TARGETS, FLIPS } from "./display.js";
+import { derive, readPicks, hexStr, calmColour, nearestClear, NEAR_HUE, DEFAULT_PICKS, deriveMeta, readMetaPicks, META_KINDS,
+  META_DEFAULTS, colourBytes } from "./palette.js";
 
 const q = new URLSearchParams(location.search);
+// The visual and test-photo options (?visual=, ?src=, ?autocal) apply to the link once: they're taken out of the address
+// bar, so a reload starts as usual (the jello blob, the Webcam source, camera off).
+{
+  const u = new URL(location.href), once = ["visual", "src", "autocal"].filter(k => u.searchParams.has(k));
+  if (once.length) { once.forEach(k => u.searchParams.delete(k)); history.replaceState(history.state, "", u); }
+}
 // Running from serve.py on this machine, or hosted (e.g. Cloudflare Pages)? Saving study data to this computer needs
 // serve.py; the Pi screen works from both (the hosted site asks for Chrome's local network permission, see display.js).
 const LOCAL = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(location.hostname);
@@ -36,6 +44,16 @@ function store(k, v) {
   } catch { return v ?? null; }
 }
 
+// The person's colours (the Colours row, below): the jello blob's three picks (plus good posture when chosen on the
+// strip), and each metaball's own three.
+let picks = readPicks(store("colours")), palette = derive(picks);
+const metaPicks = Object.fromEntries(Object.keys(META_KINDS).map(k => [k, readMetaPicks(k, store("colours." + k))]));
+// What the visual `name` draws with, for its class's setPalette (null: it keeps its own colours, as the dandelion).
+const coloursOf = name => VISUALS[name]?.colours === "blob" ? palette.colours
+  : VISUALS[name]?.colours === "meta" ? deriveMeta(name, metaPicks[name]).colours : null;
+// The colours the Pi gets with the visual `name` (Bluetooth settings message).
+const bytesOf = name => colourBytes(name, VISUALS[name]?.colours === "meta" ? metaPicks[name] : picks);
+
 // ---- visuals (only the selected one exists; switching frees the other's GPU context) ----
 let visual = null, target = { ...NEUTRAL, wellbeing: SETTINGS.startHealth, confidence: 0 };
 function setTarget(s) { target = s; visual?.setTarget(s); if (display) display.state = s; }
@@ -44,12 +62,14 @@ async function setVisual(name) {
   name = RETIRED_VISUALS[name] ?? name;   // e.g. the removed branching dandelion: the single dandelion
   if (!VISUALS[name]) name = DEFAULT_VISUAL;
   const Visual = await VISUALS[name].load();
+  const colours = coloursOf(name);
+  if (colours) Visual.setPalette?.(colours);   // before it's built, so its first frame has them
   visual?.dispose();
   visual = app.visual = new Visual($("stage"));
   if (display) { display.visual = visual; display.visualName = name; }
   visual.setTarget(target);
   $("visual").value = name;
-  store("visual", name);
+  applyColours();   // the Colours row for this visual (none for the dandelion, which keeps its own colours)
 }
 
 const storeKey = () => `baseline.${engine.model}`;
@@ -431,8 +451,9 @@ function setDisplay(target) {
   display?.dispose();
   display = app.display = new DisplayLink(target, { host: $("piHost").value.trim(), ...(q.get("dispfps") && { fps: +q.get("dispfps") }), ...(q.get("zoom") && { zoom: q.get("zoom") === "auto" ? "auto" : +q.get("zoom") }) });
   display.visual = visual;
-  display.visualName = $("visual").value || store("visual");
+  display.visualName = $("visual").value;
   display.state = target_();
+  display.colours = bytesOf($("visual").value);   // the Pi draws with the same colours (Bluetooth settings message)
   if (target === "pi") display.transport.onwait = msg => banner(msg, 60000);
   $("lcdPreview").replaceChildren(display.canvas);
   $("dispTarget").value = target;
@@ -443,6 +464,129 @@ function setDisplay(target) {
 }
 setDisplay(q.get("display") || store("display"));
 if (q.get("connect") === "1" && display.target === "pi") display.connect().then(() => banner(""), e => banner(e.message, 10000));  // no picker needed
+
+// ---- Colours (src/palette.js): the jello blob's three picks become its seven colours; each metaball has three of its own ----
+// Each pick is a free colour picker; too dark, too light or too grey picks are gently adjusted (white dot on the swatch,
+// the reason underneath). The blob's good posture is automatic unless chosen on a strip that only offers hues clear of
+// its picks. The row shows the colours of the visual on screen, and ↺ resets only those.
+const PICKS = ["trunk", "headSide", "shoulders"];
+// The metaballs' swatch tips: where each colour shows, and the posture that pulls the form toward it.
+const META_TIPS = {
+  "ema-grain": ["Colour 1: one side of the form. Slumping pulls the form toward it; leaning back toward a lighter shade",
+    "Colour 2: the middle. Rolled forward or raised shoulders pull the form toward it",
+    "Colour 3: the other side. Forward head pulls the form toward it; side balance toward a lighter shade"],
+  "ema-liquid": ["Colour 1: the thin edge (and the faint rim). Slumping pulls the form toward it; leaning back toward a lighter shade",
+    "Colour 2: the middle. Rolled forward or raised shoulders pull the form toward it",
+    "Colour 3: the thick core. Forward head pulls the form toward it; side balance toward a lighter shade"],
+};
+function applyColours() {
+  const name = $("visual").value, kind = VISUALS[name]?.colours;
+  palette = derive(picks);
+  const meta = kind === "meta" ? deriveMeta(name, metaPicks[name]) : null;
+  const colours = meta ? meta.colours : kind ? palette.colours : null;
+  if (colours) visual?.constructor.setPalette?.(colours);
+  display.colours = bytesOf(name);
+  $("colours").hidden = !kind;
+  $("sw-blob").hidden = kind !== "blob";
+  $("sw-meta").hidden = $("blendBar").hidden = kind !== "meta";
+  if (kind !== "blob") { $("calmBox").classList.remove("open"); $("sw-calm").classList.remove("open"); }
+  for (const k of PICKS) {
+    $("p-" + k).value = hexStr(picks[k]);
+    $("c-" + k).style.background = hexStr(palette.shown[k]);
+    $("c-" + k).classList.toggle("fixed", palette.shown[k] !== picks[k]);
+  }
+  $("c-calm").style.background = hexStr(palette.colours.calm);
+  $("c-calm").textContent = palette.calmAuto ? "AUTO" : "";
+  $("calmAuto").classList.toggle("on", palette.calmAuto);
+  if (meta) {
+    metaPicks[name].forEach((hex, i) => {
+      $("m-p" + i).value = hexStr(hex); $("m-p" + i).title = META_TIPS[name][i];
+      $("m-c" + i).style.background = hexStr(meta.shown[i]);
+      $("m-c" + i).classList.toggle("fixed", meta.shown[i] !== hex);
+    });
+    drawBar(META_KINDS[name], meta.colours.body[META_KINDS[name]]);
+  }
+  // the notes and warnings under the blob's swatches (none for the metaballs: their swatches only show the white dot)
+  const lines = kind === "blob" ? [...palette.notes, ...palette.warnings] : [];
+  $("colNote").replaceChildren(...lines.map(s => Object.assign(document.createElement("div"), { textContent: s })));
+  drawStrip();
+}
+const saveBlob = () => { store("colours", JSON.stringify(picks)); applyColours(); };
+const saveMeta = () => { const name = $("visual").value; store("colours." + name, JSON.stringify(metaPicks[name])); applyColours(); };
+for (const k of PICKS) $("p-" + k).addEventListener("input", e => { picks[k] = parseInt(e.target.value.slice(1), 16); saveBlob(); });
+for (let i = 0; i < 3; i++) $("m-p" + i).addEventListener("input", e => {
+  const name = $("visual").value;
+  if (metaPicks[name]) { metaPicks[name][i] = parseInt(e.target.value.slice(1), 16); saveMeta(); }
+});
+$("colReset").onclick = () => {   // only the visual on screen (the blob: also back to automatic good posture)
+  const name = $("visual").value;
+  if (metaPicks[name]) { metaPicks[name] = [...META_DEFAULTS[name]]; saveMeta(); }
+  else { picks = { ...DEFAULT_PICKS }; saveBlob(); }
+};
+
+// The blend bar under a metaball's swatches: the same blend its shader makes across the form (src/ema.js grainColour,
+// inkColour), from colour 1 on the left to colour 3 on the right.
+function drawBar(kind, body) {
+  const cv = $("blendBar"), dpr = devicePixelRatio || 1, W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  if (!W) return;
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext("2d"), rgb = h => [h >> 16 & 255, h >> 8 & 255, h & 255].map(x => x / 255);
+  const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t), [A, B, C, D] = body.map(rgb);
+  for (let x = 0; x < W; x++) {
+    const t = (x + 0.5) / W;
+    const c = kind === "grain" ? mix(mix(A, B, ss(-0.15, 0.7, t)), C, ss(0.3, 1.15, t))
+      : mix(mix(mix(A, B, ss(0, 0.4, t)), C, ss(0.35, 0.7, t)), D, ss(0.65, 1, t));
+    ctx.fillStyle = `rgb(${c.map(z => Math.round(z * 255)).join(",")})`;
+    ctx.fillRect(x, 0, 1, H);
+  }
+}
+
+// The jello blob's good-posture strip: every hue at today's soft mint lightness; hues within NEAR_HUE of a pick are shaded and
+// can't be chosen; marks above it show the picks.
+const strip = $("calmStrip"), sctx = strip.getContext("2d");
+let ramp = null;   // the strip's colours, drawn once per size
+function drawStrip() {
+  if (!$("calmBox").classList.contains("open")) return;
+  const dpr = devicePixelRatio || 1, W = Math.round(strip.clientWidth * dpr), H = Math.round(strip.clientHeight * dpr);
+  if (strip.width !== W || strip.height !== H || !ramp) {
+    strip.width = W; strip.height = H; ramp = document.createElement("canvas"); ramp.width = W; ramp.height = 1;
+    const rc = ramp.getContext("2d");
+    for (let x = 0; x < W; x++) { rc.fillStyle = hexStr(calmColour((x + 0.5) / W * 360)); rc.fillRect(x, 0, 1, 1); }
+  }
+  const y0 = Math.round(9 * dpr), y1 = Math.round(27 * dpr), X = h => h / 360 * W;
+  sctx.clearRect(0, 0, W, H);
+  sctx.imageSmoothingEnabled = false;
+  sctx.drawImage(ramp, 0, y0, W, y1 - y0);
+  sctx.save(); sctx.beginPath();   // blocked: shaded and hatched
+  for (const p of Object.values(palette.hues)) for (const off of [-360, 0, 360]) sctx.rect(X(p - NEAR_HUE + off), y0, X(2 * NEAR_HUE), y1 - y0);
+  sctx.clip(); sctx.fillStyle = "rgba(18,23,28,.74)"; sctx.fillRect(0, y0, W, y1 - y0);
+  sctx.strokeStyle = "rgba(255,255,255,.14)"; sctx.lineWidth = dpr;
+  for (let x = -H; x < W + H; x += 5 * dpr) { sctx.beginPath(); sctx.moveTo(x, y1); sctx.lineTo(x + (y1 - y0), y0); sctx.stroke(); }
+  sctx.restore();
+  for (const k of PICKS) {   // the three picks: small marks above the strip in their own colours
+    const x = X(palette.hues[k]);
+    sctx.beginPath(); sctx.moveTo(x - 5 * dpr, dpr); sctx.lineTo(x + 5 * dpr, dpr); sctx.lineTo(x, y0 - dpr); sctx.closePath();
+    sctx.fillStyle = hexStr(palette.shown[k]); sctx.fill(); sctx.strokeStyle = "rgba(0,0,0,.6)"; sctx.lineWidth = dpr; sctx.stroke();
+  }
+  const x = X(palette.calmH), w = 4 * dpr;   // good posture now
+  sctx.fillStyle = hexStr(palette.colours.calm); sctx.strokeStyle = "#fff"; sctx.lineWidth = 2 * dpr;
+  sctx.beginPath(); sctx.roundRect(x - w, y0 - 2 * dpr, 2 * w, y1 - y0 + 4 * dpr, 2 * dpr); sctx.fill(); sctx.stroke();
+}
+const openCalm = open => { $("calmBox").classList.toggle("open", open); $("sw-calm").classList.toggle("open", open); drawStrip(); };
+$("c-calm").onclick = () => openCalm(!$("calmBox").classList.contains("open"));
+$("calmAuto").onclick = () => { delete picks.calm; saveBlob(); };
+let dragging = false;
+const pickAt = e => {   // the hue under the pointer, or the nearest one that isn't blocked
+  const b = strip.getBoundingClientRect(), h = Math.max(0, Math.min(359.9, (e.clientX - b.left) / b.width * 360));
+  picks.calm = Math.round(nearestClear(h, Object.values(palette.hues)) * 2) / 2;
+  saveBlob();
+};
+strip.addEventListener("pointerdown", e => { dragging = true; strip.setPointerCapture(e.pointerId); pickAt(e); });
+strip.addEventListener("pointermove", e => { if (dragging) pickAt(e); });
+strip.addEventListener("pointerup", () => { dragging = false; });
+addEventListener("resize", () => { ramp = null; applyColours(); });   // the strip and the blend bar redrawn at the new size
+applyColours();
 
 function renderDisplayStatus() {
   const s = display.stats;
@@ -655,11 +799,12 @@ $("model").onchange = async e => {
   if (!app.baseline && app.source) banner("New model — please recalibrate", 3000);
 };
 
-await setVisual(q.get("visual") || store("visual") || DEFAULT_VISUAL);
+await setVisual(q.get("visual") || DEFAULT_VISUAL);   // every reload starts on the jello blob
 
 const model = q.get("model") || "lite";   // lite keeps up best alongside the 3D views; ?model=heavy for accuracy
 $("model").value = model;
 await engine.load(model);
 $("camMsg").textContent = "Press Start camera";
 $("startBtn").disabled = false;
+$("src").value = "webcam";   // the default source on every load (Chrome would otherwise restore the last choice)
 if (q.get("src")) { $("src").value = q.get("src"); await setSource(q.get("src")); if (q.has("autocal")) calibrate(); }
