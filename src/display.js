@@ -176,14 +176,14 @@ export class DisplayLink {
     this.visual.renderLcd(this.renderer);
   }
 
-  // Bluetooth: send the posture at this.fps (and the settings whenever they change); the Pi (or the ESP32 board) draws
-  // the visual. The preview here refreshes a few times a second.
+  // Bluetooth: send the posture at this.fps (and the settings whenever they change; the ESP32 board also gets the
+  // visual's day); the Pi (or the ESP32 board) draws the visual. The preview here refreshes a few times a second.
   #tickState(now) {
     const tr = this.transport;
     const config = () => tr.configBytes ? tr.configBytes(this.visualName, this.flip, this.bright, this.colours)   // the ESP32 board's own settings message
       : configBytes(this.visualName, this.flip, this.bright, this.colours);
     if (tr.connected && this.state && now - this.lastSent >= 1000 / this.fps - 8
-        && tr.sendState(stateBytes(this.state), config())) {
+        && tr.sendState(stateBytes(this.state), config(), () => espDayBytes(this.visualName, this.visual))) {   // (the Pi ignores the day)
       if (this.lastSent) this.stats.fps += (1000 / Math.max(now - this.lastSent, 1) - this.stats.fps) * 0.1;
       this.lastSent = now;
     }
@@ -412,6 +412,7 @@ const ESP_BLE = {
   state: "6e3a1002-7b2c-4f5d-9e8a-3c1d5b7a2f40",    // 20 bytes (as the Pi's), write without response
   config: "6e3a1003-7b2c-4f5d-9e8a-3c1d5b7a2f40",   // 37 bytes, write
   status: "6e3a1004-7b2c-4f5d-9e8a-3c1d5b7a2f40",   // 6 bytes, notify: fps, width, height, screens
+  day: "6e3a1005-7b2c-4f5d-9e8a-3c1d5b7a2f40",      // 50 bytes, write: the visual's day (espDayBytes)
 };
 const ESP_VISUALS = ["blob", "ema-liquid", "ema-grain", "ema-dandelion"];   // the board's list (index in the settings)
 const ESP_COLOURS = ["calm", "slump", "recline", "head", "lean", "tense", "murky"];
@@ -426,10 +427,40 @@ function espConfigBytes(name, flip, bright, bytes) {
   return out;
 }
 
+// The day as the visual on screen has it, 50 bytes, so the board shows the same (a reload or another visual starts a
+// fresh day here, and so on the board): version 1, the visual (ESP_VISUALS), which visual object this is (uint16 LE, a
+// random id per visual made), the day number (Simulator "Next day"), the metaballs born today, desk time (float32 LE,
+// seconds), the dandelion's seeds home as shown (float32 LE), then the jello blob's six sprouts, 6 bytes each: growth
+// (uint16 LE, x65535) and today's look: how tall ((final - 0.6) / 0.4 x255), leaf size ((sv - 0.9) / 0.2 x255), turn
+// (int8, rad x250) and bend (int8, x12000). Read from the visual as it is; nothing in it changes.
+const espIds = new WeakMap();
+function espDayBytes(name, visual) {
+  const v = new DataView(new ArrayBuffer(50)), c01 = x => Math.min(Math.max(x || 0, 0), 1), i8 = x => Math.max(-127, Math.min(127, Math.round(x || 0)));
+  if (!espIds.has(visual)) espIds.set(visual, 1 + Math.floor(Math.random() * 65535));
+  v.setUint8(0, 1); v.setUint8(1, Math.max(0, ESP_VISUALS.indexOf(name))); v.setUint16(2, espIds.get(visual), true);
+  const S = visual?.ema?.S;
+  if (S) {   // a metaball or the dandelion
+    v.setUint8(4, S.day & 255); v.setUint8(5, Math.min(S.todayCount, 255));
+    v.setFloat32(6, S.presentToday, true); v.setFloat32(10, S.homeShown, true);
+  } else if (visual) {   // the jello blob
+    v.setUint8(4, (visual.day || 1) & 255);
+    v.setFloat32(6, visual.deskSec || 0, true);
+    (visual.sprouts || []).slice(0, 6).forEach((g, i) => {
+      const U = g.userData, o = 14 + i * 6;
+      v.setUint16(o, Math.round(c01(U.growth) * 65535), true);
+      v.setUint8(o + 2, Math.round(c01((U.final - 0.6) / 0.4) * 255));
+      v.setUint8(o + 3, Math.round(c01((U.sv - 0.9) / 0.2) * 255));
+      v.setInt8(o + 4, i8(2 * Math.atan2(U.yaw.y, U.yaw.w) * 250));
+      v.setInt8(o + 5, i8(U.P.bend * 12000));
+    });
+  }
+  return new Uint8Array(v.buffer);
+}
+
 let espDevice = null;   // the board chosen in Chrome's Bluetooth chooser; reconnecting in this page needs no chooser
 
 class EspBleTransport {
-  constructor() { this.chars = null; this.busy = false; this.sentConfig = null; this.wanted = false; this.note = ""; this.onclose = () => {}; this.cfg = { key: "", bytes: null }; }
+  constructor() { this.chars = null; this.busy = false; this.sentConfig = null; this.wanted = false; this.note = ""; this.onclose = () => {}; this.cfg = { key: "", bytes: null }; this.dayAt = 0; }
   get supported() { return !!navigator.bluetooth; }
   get sendsState() { return true; }
   get connected() { return !!this.chars && !!espDevice?.gatt.connected; }
@@ -450,8 +481,9 @@ class EspBleTransport {
     const svc = await server.getPrimaryService(ESP_BLE.service);
     const state = await svc.getCharacteristic(ESP_BLE.state), config = await svc.getCharacteristic(ESP_BLE.config);
     const status = await svc.getCharacteristic(ESP_BLE.status);
-    this.chars = { state, config, status };
-    this.sentConfig = null;
+    const day = await svc.getCharacteristic(ESP_BLE.day).catch(() => null);   // (a board flashed before it had one)
+    this.chars = { state, config, status, day };
+    this.sentConfig = null; this.dayAt = 0;
     this.note = "connected";
     try {
       status.addEventListener("characteristicvaluechanged", e => this.#status(e.target.value));
@@ -482,14 +514,16 @@ class EspBleTransport {
     if (had) this.onclose();
   }
 
-  // One Bluetooth operation at a time: the settings first whenever they've changed, otherwise the posture.
-  sendState(state, config) {
+  // One Bluetooth operation at a time: the settings first whenever they've changed, then the visual's day (right after
+  // the settings, then four times a second; `day` works it out), otherwise the posture.
+  sendState(state, config, day) {
     if (this.busy || !this.connected) return false;
     this.busy = true;
-    const key = config.join(",");
-    const op = key !== this.sentConfig
-      ? this.chars.config.writeValueWithResponse(config).then(() => { this.sentConfig = key; })
-      : this.chars.state.writeValueWithoutResponse(state);
+    const key = config.join(","), now = performance.now();
+    let op;
+    if (key !== this.sentConfig) op = this.chars.config.writeValueWithResponse(config).then(() => { this.sentConfig = key; this.dayAt = 0; });
+    else if (day && this.chars.day && now - this.dayAt >= 250) { this.dayAt = now; op = this.chars.day.writeValueWithResponse(day()); }
+    else op = this.chars.state.writeValueWithoutResponse(state);
     op.catch(e => { this.note = `Bluetooth: ${e.message}`; }).finally(() => { this.busy = false; });
     return true;
   }

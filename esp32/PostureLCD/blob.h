@@ -491,20 +491,41 @@ static void drawFace() {
 
 // ---- the day, and the visual ----
 static float rnd01() { return (esp_random() & 0xffffff) / 16777216.f; }
-static void seedSprouts() {   // a new day: a new random look, back to seedlings
+// A sprout's look for the day: how tall it ends up (share of the limit), leaf size, turn and bend (as the app's
+// seedSprout); the rest is fixed per sprout.
+static void lookSprout(int i, float fin, float sv, float yaw, float bend) {
+  Sprout &s = sprouts[i];
+  auto q = [&](int k) { return 0.5f + 0.5f * sinf(i * 12.9898f + k * 78.233f); };
+  s.fin = fin; s.sv = sv; s.yaw = yaw; s.bend = bend;
+  s.big = 0.084f + 0.012f * q(3); s.small = s.big * (0.72f + 0.16f * q(4));
+  s.rise[0] = 0.32f + 0.16f * q(5); s.rise[1] = 0.26f + 0.18f * q(7);
+  s.ly[0] = 0; s.ly[1] = PIF + (q(6) - 0.5f) * 0.5f;
+  for (int l = 0; l < 2; l++) s.rx[l] = (cosf(s.ly[l]) >= 0 ? 1 : -1) * (0.85f + 0.25f * q(8));
+  // full-grown stem: its top (with the leaves) reaches its share of the limit above the head
+  const float sc = SPROUT_SCALE * s.sv, rb = 0.965f * R_REST, limit = 0.985f * R_REST * (1 + SPROUT_REACH * s.fin);
+  s.Hfull = clampf((limit - rb) / sc - s.big * sinf(s.rise[0]) - 0.007f, 0.02f, 0.4f);
+}
+static void seedSprouts() {   // a new day, counted here: a new random look, back to seedlings
   for (int i = 0; i < NSPROUT; i++) {
-    Sprout &s = sprouts[i];
-    auto q = [&](int k) { return 0.5f + 0.5f * sinf(i * 12.9898f + k * 78.233f); };
-    s.fin = 0.6f + 0.4f * rnd01(); s.sv = 0.9f + 0.2f * rnd01(); s.yaw = (rnd01() - 0.5f) * 0.9f; s.bend = (rnd01() - 0.5f) * 0.018f;
-    s.big = 0.084f + 0.012f * q(3); s.small = s.big * (0.72f + 0.16f * q(4));
-    s.rise[0] = 0.32f + 0.16f * q(5); s.rise[1] = 0.26f + 0.18f * q(7);
-    s.ly[0] = 0; s.ly[1] = PIF + (q(6) - 0.5f) * 0.5f;
-    for (int l = 0; l < 2; l++) s.rx[l] = (cosf(s.ly[l]) >= 0 ? 1 : -1) * (0.85f + 0.25f * q(8));
-    // full-grown stem: its top (with the leaves) reaches its share of the limit above the head
-    const float sc = SPROUT_SCALE * s.sv, rb = 0.965f * R_REST, limit = 0.985f * R_REST * (1 + SPROUT_REACH * s.fin);
-    s.Hfull = clampf((limit - rb) / sc - s.big * sinf(s.rise[0]) - 0.007f, 0.02f, 0.4f);
-    s.growth = 0;
+    const float fin = 0.6f + 0.4f * rnd01(), sv = 0.9f + 0.2f * rnd01(), yaw = (rnd01() - 0.5f) * 0.9f, bend = (rnd01() - 0.5f) * 0.018f;
+    lookSprout(i, fin, sv, yaw, bend);
+    sprouts[i].growth = 0;
   }
+}
+// The app's sprouts (its day message, 6 bytes each): growth (uint16 LE, /65535), and today's look: how tall
+// ((x - 0.6) / 0.4 * 255), leaf size ((x - 0.9) / 0.2 * 255), turn (int8, rad x 250), bend (int8, x 12000).
+static void setSprouts(const uint8_t *m) {
+  for (int i = 0; i < NSPROUT; i++, m += 6) {
+    const float fin = 0.6f + 0.4f * m[2] / 255, sv = 0.9f + 0.2f * m[3] / 255, yaw = (int8_t)m[4] / 250.f, bend = (int8_t)m[5] / 12000.f;
+    Sprout &s = sprouts[i];
+    if (fin != s.fin || sv != s.sv || yaw != s.yaw || bend != s.bend) lookSprout(i, fin, sv, yaw, bend);
+    s.growth = (m[0] | m[1] << 8) / 65535.f;
+  }
+}
+// USB test: desk time jumped to deskSec, the sprouts grown as if all of it was spent at today's health (as setDeskTime)
+static void setDesk() {
+  const float rate = ss(0.5f, 0.9f, P.wellbeing) / SPROUT_GROW_SEC;
+  for (int i = 0; i < NSPROUT; i++) sprouts[i].growth = clampf(rate * (deskSec - SPROUT_MIN * 60 * (i + 1)), 0, 1);
 }
 static void reset() {
   const float ks[NSP] = {18, 18, 22, 22, 22, 22, 30, 30, 2, 6};

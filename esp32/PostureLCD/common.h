@@ -40,7 +40,12 @@ static int by0 = 0, by1 = BH;     // its rows on the screen
 struct Posture { float trunk, lateral, head, protraction, elevL, elevR, wellbeing, confidence, headRoll, shoulderTilt; };
 static Posture P = {0, 0, 0, 0, 0, 0, 1, 0, 0, 0};
 static bool present = false;   // someone in view
-static float deskSec = 0;      // today's time in view; every power-on starts a new day
+// The day, as the app's visual has it (the app sends it over Bluetooth and the main loop mirrors it), or counted here
+// when no app is connected. As in the app, every visual starts on a fresh day.
+static float deskSec = 0;      // today's time in view: the jello blob's sprouts
+static float seedsHome = 0;    // the dandelion: seeds home, as shown (follows the count within a few seconds)
+static int ballsToday = 0;     // the metaballs born today (one per 20 min in view)
+static int dayNo = 1;          // the day (the Simulator's "Next day"): today's metaballs shrink away
 
 // ---------------- colours (0..1 sRGB) ----------------
 struct Col { float r, g, b; };

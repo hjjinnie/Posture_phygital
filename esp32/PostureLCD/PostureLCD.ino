@@ -1,7 +1,7 @@
 // Posture Buddy on the ESP32-S3's LCD over Bluetooth (prototype): the app's "ESP32 LCD (Bluetooth)" screen option.
 //
-// The app sends only the posture (20 bytes, ~30 times a second) and the screen settings (visual, orientation,
-// brightness and the person's colours); this board draws the visual itself on the Waveshare 2" LCD, landscape 320x240,
+// The app sends only the posture (20 bytes, ~30 times a second), the screen settings (visual, orientation,
+// brightness and the person's colours) and its visual's day (below); this board draws the visual itself on the Waveshare 2" LCD, landscape 320x240,
 // as the USB option does. Its Bluetooth service is its own, so it only appears under that option (never under the
 // Raspberry Pi's). It shows up in Chrome's Bluetooth list as "ESP32 Posture LCD".
 //
@@ -12,14 +12,18 @@
 // the screen (DMA), the next one is drawn. Orientation flips the strips; brightness lifts faint and mid tones as the
 // app does (1 - (1 - v)^b; black stays black).
 //
-// The day: every power-on starts a new day. Time in view adds desk time: a metaball every 20 min, a blob sprout every
-// 20 min (6 at 2 h), a dandelion seed home every 2.7 min (all by 8 h). DESK_SPEED speeds that up for testing.
+// The day is the app's: a few times a second the app sends its visual's day (desk time, the metaballs born today, the
+// dandelion's seeds home, each sprout's growth and look), and the board shows exactly that, so it matches the web page.
+// As in the app, every visual starts on a fresh day: a reload of the page (a new visual there), another visual chosen,
+// and the app leaving (Bluetooth closed) all start a fresh day here too; the app's next message brings it back. With no
+// app (USB tests) the board counts the day itself, from time in view: a metaball every 20 min, a blob sprout every 20 min
+// (6 at 2 h), a dandelion seed home every 2.7 min (all by 8 h). DESK_SPEED speeds that up for testing.
 //
 // USB serial (115200): one line a second (frame rate, where the time goes, Bluetooth, the day), and test commands, one
 // per line: v N (visual: 0 jello blob, 1 liquid metaball, 2 particle metaball, 3 dandelion), f N (orientation: 0
 // normal, 1 flip vertical, 2 flip horizontal, 3 rotate 180), b X (brightness 1..4), p trunk lateral head protraction
 // elevL elevR wellbeing confidence headRoll shoulderTilt (a posture, held 10 min), d S (today's desk time, seconds),
-// s (a screenshot: "SHOT 320 240" and the picture as sent to the screen: RGB565, high byte first).
+// n (a new day, as the Simulator's "Next day"), y HEX (a day message, as the app sends it), s (a screenshot: "SHOT 320 240" and the picture as sent to the screen: RGB565, high byte first).
 //
 // Boards (chosen at compile time) and wiring (LCD pin -> board pin; VCC and BL -> 3V3, GND -> GND):
 //   XIAO ESP32-S3:      DIN->D10, CLK->D8, CS->D1, DC->D2, RST->D3
@@ -42,6 +46,7 @@ static const BLEUUID UUID_SERVICE("6e3a1001-7b2c-4f5d-9e8a-3c1d5b7a2f40");
 static const BLEUUID UUID_STATE("6e3a1002-7b2c-4f5d-9e8a-3c1d5b7a2f40");    // 20 bytes, write without response
 static const BLEUUID UUID_CONFIG("6e3a1003-7b2c-4f5d-9e8a-3c1d5b7a2f40");   // 37 bytes, write
 static const BLEUUID UUID_STATUS("6e3a1004-7b2c-4f5d-9e8a-3c1d5b7a2f40");   // 6 bytes, read + notify
+static const BLEUUID UUID_DAY("6e3a1005-7b2c-4f5d-9e8a-3c1d5b7a2f40");      // 50 bytes, write (the app's day)
 static BLEServer server;
 static BLECharacteristic statusChr;
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
@@ -80,6 +85,23 @@ static void onConfig(BLECharacteristic c, const BLEConnInfo &) {
   if (n >= 37) { memcpy(rxCol, d + 4, 33); rxColFor = vis; colDirty = true; }
   portEXIT_CRITICAL(&mux);
 }
+
+// The app's day, 50 bytes (src/display.js espDayBytes), about four times a second: version (1), visual, the app's
+// visual (uint16 LE: a new one is a fresh day: a reload, or another visual chosen), the day number (Simulator "Next
+// day"), the metaballs born today, desk time (float32 LE, seconds), the dandelion's seeds home as shown (float32 LE),
+// then the jello blob's six sprouts (blob.h setSprouts).
+static constexpr int DAY_BYTES = 50;
+static uint8_t rxDay[DAY_BYTES];
+static volatile uint32_t rxDaySeq = 0, rxDayAt = 0;
+static volatile bool rxDaySerial = false;   // it came from a USB test command
+static void takeDay(const uint8_t *d, size_t n, bool serial) {
+  if (n < DAY_BYTES || d[0] != 1) return;
+  portENTER_CRITICAL(&mux); memcpy(rxDay, d, DAY_BYTES); rxDaySeq++; rxDayAt = millis(); rxDaySerial = serial; portEXIT_CRITICAL(&mux);
+}
+static void onDay(BLECharacteristic c, const BLEConnInfo &) { size_t n = 0; const uint8_t *d = c.getValue(&n); takeDay(d, n, false); }
+
+// the day counted here (no app): seeds home (the shown value follows it)
+static float homeCount = 0;
 
 // ---------------- the person's colours for the visual on screen ----------------
 static const uint32_t DEF_BLOB[7] = {0x5fd6b4, 0x4a52d8, 0x58b7f0, 0xf5a540, 0xf2d45c, 0xff6f91, 0x7d735e};   // as the app
@@ -129,7 +151,14 @@ static void command(char *line) {
   if (c == 'v') { setVisual = constrain(atoi(a), 0, NVIS - 1); colDirty = true; }
   else if (c == 'f') setFlip = atoi(a) & 3;
   else if (c == 'b') setBright = fmaxf(1, atof(a));
-  else if (c == 'd') deskSec = fmaxf(0, atof(a));
+  else if (c == 'd') { deskSec = fmaxf(0, atof(a)); homeCount = fminf(dand::SEEDS, deskSec / dand::SEED_EVERY); blob::setDesk(); }
+  else if (c == 'n') { dayNo++; deskSec = homeCount = 0; blob::seedSprouts(); }
+  else if (c == 'y') {
+    uint8_t d[DAY_BYTES]; size_t n = 0;
+    while (*a == ' ') a++;
+    for (; n < DAY_BYTES && isxdigit(a[0]) && isxdigit(a[1]); a += 2) { const char h[3] = {a[0], a[1], 0}; d[n++] = (uint8_t)strtoul(h, nullptr, 16); }
+    takeDay(d, n, true);
+  }
   else if (c == 's') shotWanted = true;
   else if (c == 'p') {
     float v[10] = {0, 0, 0, 0, 0, 0, 1, 1, 0, 0};
@@ -159,6 +188,41 @@ static void drawVisual(int v) {
   if (v == V_BLOB) blob::drawStrip(); else if (v == V_DAND) dand::drawStrip(); else meta::drawStrip();
 }
 
+// ---------------- the day: the app's, or counted here ----------------
+static uint16_t dayFrom = 0;              // the app's visual whose day is shown (0: counted here)
+static float deskAt = 0, deskRate = 0;    // the app's desk time, and how fast it was going (in between its messages)
+static uint32_t deskMs = 0;
+static void freshDay() { deskSec = seedsHome = homeCount = 0; ballsToday = 0; dayNo = 1; blob::seedSprouts(); dayFrom = 0; }
+
+static void dayStep(float dt, int vis) {
+  uint8_t m[DAY_BYTES]; uint32_t seq, at; bool serial;
+  portENTER_CRITICAL(&mux); seq = rxDaySeq; at = rxDayAt; serial = rxDaySerial; memcpy(m, rxDay, DAY_BYTES); portEXIT_CRITICAL(&mux);
+  static uint32_t seen = 0;
+  const bool live = at && millis() - at < 3000 && (connected || serial);
+  if (seq != seen && live && m[1] == vis) {   // a message for the visual on screen
+    seen = seq;
+    const uint16_t from = m[2] | m[3] << 8;
+    float desk, home; memcpy(&desk, m + 6, 4); memcpy(&home, m + 10, 4);
+    const bool fresh = from != dayFrom, newDay = m[4] != (uint8_t)dayNo;
+    const uint32_t ms = millis();
+    deskRate = !fresh && !newDay && ms - deskMs < 2000 && desk >= deskAt ? (desk - deskAt) * 1000.f / max<uint32_t>(1, ms - deskMs) : 0;
+    deskAt = deskSec = fmaxf(0, desk); deskMs = ms;
+    seedsHome = homeCount = fminf(dand::SEEDS, fmaxf(0, home));
+    ballsToday = min<int>(m[5], meta::MAX_PER_DAY); dayNo = m[4];
+    if (vis == V_BLOB) blob::setSprouts(m + 14);
+    if (fresh) { dayFrom = from; enterVisual(vis); }   // the app's visual is new: shown as it is, at once
+    return;
+  }
+  if (dayFrom && live) { deskSec = deskAt + deskRate * fminf((millis() - deskMs) / 1000.f, 0.4f); return; }   // in between
+  if (dayFrom && !connected && !serial) { freshDay(); enterVisual(vis); }   // the app left: a fresh day until it's back
+  // counted here (no app, or USB tests), as the app counts it
+  const float add = present ? dt * DESK_SPEED : 0;
+  deskSec += add; blob::tickDesk(add);
+  homeCount = fminf(dand::SEEDS, homeCount + add / dand::SEED_EVERY);
+  seedsHome += (homeCount - seedsHome) * (1 - expf(-dt / 3.5f));
+  ballsToday = min(meta::MAX_PER_DAY, (int)(deskSec / meta::BALL_SECONDS));
+}
+
 void setup() {
   Serial.begin(115200);
   tft.init();
@@ -181,6 +245,8 @@ void setup() {
   st.onWrite(onState);
   BLECharacteristic cf = svc.createCharacteristic(UUID_CONFIG, BLEProperty::Write, BLEPermission::WriteOpen);
   cf.onWrite(onConfig);
+  BLECharacteristic dy = svc.createCharacteristic(UUID_DAY, BLEProperty::Write | BLEProperty::WriteNR, BLEPermission::WriteOpen);
+  dy.onWrite(onDay);
   statusChr = svc.createCharacteristic(UUID_STATUS, BLEProperty::Read | BLEProperty::Notify, BLEPermission::ReadOpen);
   server.start();
   BLEAdvertising adv = BLE.getAdvertising();
@@ -202,11 +268,10 @@ void loop() {
     portENTER_CRITICAL(&mux); s = rxPosture; at = rxAt; hold = rxSerial; portEXIT_CRITICAL(&mux);
     const bool fresh = at && (hold ? millis() - at < 600000 : connected && millis() - at < 3000);   // no posture for 3 s: nobody in view
     P = s; present = fresh && s.confidence > 0.5f;
-    const float add = present ? dt * DESK_SPEED : 0;
-    deskSec += add; blob::tickDesk(add);
     const int want = setVisual;
     if (want != vis || colDirty) { colDirty = false; applyColours(want); }
-    if (want != vis) { vis = want; enterVisual(vis); }
+    if (want != vis) { vis = want; freshDay(); enterVisual(vis); }   // as in the app, a visual starts on a fresh day
+    dayStep(dt, vis);
     updateVisual(vis, t, dt);
     mathUs += micros() - a;
   };
@@ -255,9 +320,11 @@ void loop() {
   }
   if (millis() - lastStatus >= 1000) {   // once a second: the drawing rate, to the app and to USB
     const uint8_t fps = (uint8_t)min<uint32_t>(255, frames);
-    Serial.printf("FPS %u | per frame: maths %.1f ms, drawing %.1f ms, whole frame %.1f ms | %s | bluetooth %s, %s | desk %.1f min\n",
+    Serial.printf("FPS %u | per frame: maths %.1f ms, drawing %.1f ms, whole frame %.1f ms | %s | bluetooth %s, %s | "
+                  "day %d (%s): desk %.1f min, %d metaballs, %.1f seeds home\n",
                   fps, mathUs / 1000.f / frames, drawUs / 1000.f / frames, frameUs / 1000.f / frames, VIS_NAMES[vis],
-                  connected ? "connected" : "waiting", present ? "someone in view" : "nobody in view", deskSec / 60);
+                  connected ? "connected" : "waiting", present ? "someone in view" : "nobody in view",
+                  dayNo, dayFrom ? "the app's" : "counted here", deskSec / 60, ballsToday, seedsHome);
     frames = mathUs = drawUs = frameUs = 0; lastStatus = millis();
     uint8_t m[6] = {fps, (uint8_t)(W & 255), (uint8_t)(W >> 8), (uint8_t)(H & 255), (uint8_t)(H >> 8), 1};
     statusChr.setValue(m, sizeof m);

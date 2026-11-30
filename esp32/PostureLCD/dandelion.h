@@ -243,7 +243,7 @@ static void update(float t, float dt) {
   const Pose p = {mTrunk.x, mRecline.x, mHead.x, mTilt.x, mProt.x, mElev.x, mWilt.x, mAway.x};
 
   // the day: time in view brings the seeds home; each flies for FLIGHT seconds
-  const float home = fminf(SEEDS, deskSec / SEED_EVERY);
+  const float home = seedsHome;
   for (int i = 0; i < SEEDS; i++) {
     float want = home > sk[i].order ? 1 : 0;
     prog[i] = progReady ? prog[i] + clampf(want - prog[i], -dt / FLIGHT, dt / FLIGHT) : want;

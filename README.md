@@ -316,16 +316,19 @@ The SPI clock is 80 MHz. If the image shows noise or wrong colours, set `SPI_HZ`
 
 **ESP32 LCD (Bluetooth)** under **Screen**: no cable for data. As with the Pi over Bluetooth, the app sends only the
 posture and the settings (visual, orientation, brightness and the person's colours, already worked out), and the board
-draws the visual itself at 320×240: a flat (2D) version of each of the four visuals with the app's motion, colours and
-day model (`esp32/PostureLCD`, for the Seeed XIAO ESP32-S3 or the N16R8 board above; both need PSRAM). Its
+draws the visual itself at 320×240: a flat (2D) version of each of the four visuals with the app's motion and colours
+(`esp32/PostureLCD`, for the Seeed XIAO ESP32-S3 or the N16R8 board above; both need PSRAM). Its
 Bluetooth service is its own, so the board ("ESP32 Posture LCD" in Chrome's list) appears only under this option and the
 Pi only under its own. Measured on the N16R8 board (SPI 80 MHz): jello blob 25–39 fps, metaballs 25–57, dandelion 54.
-The day starts at every power-on.
+The day on the board is the app's: four times a second the app also sends its visual's day (desk time, the metaballs
+born today, the dandelion's seeds home, each sprout's growth and look), so the board shows the same sprouts, seeds and
+metaballs as the page. A reload or another visual starts a fresh day on both, as does the Simulator's **Next day**; when
+the app disconnects, the board starts a fresh day until it's back.
 
 Flash `esp32/PostureLCD` (wiring for each board and the `arduino-cli` commands are at the top of the sketch; the same
 libraries as above), then set **Screen** to *ESP32 LCD (Bluetooth)*, press **Connect** and pick "ESP32 Posture LCD".
-Over USB serial it also takes test commands (pick a visual, set a posture or the desk time, take a screenshot) without
-the app.
+Over USB serial it also takes test commands (pick a visual, set a posture or the desk time, start a new day, take a
+screenshot) without the app.
 
 ## Body → visual
 

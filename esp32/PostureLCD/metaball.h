@@ -12,7 +12,7 @@
 
 namespace meta {
 static constexpr float BALL_SECONDS = 20 * 60;
-static constexpr int MAX_PER_DAY = 24, MAXP = 1 + 3 * MAX_PER_DAY + 6;
+static constexpr int MAX_PER_DAY = 24, MAX_BALLS = 2 * MAX_PER_DAY, MAXP = 1 + 3 * MAX_BALLS + 6;   // (a new day: yesterday's shrink away)
 static constexpr float R_MAX = 0.72f, MAX_TILT = 50 * DEG, SHEAR = 0.7f, SAND_ROOM = 0.5f;
 static constexpr float FIT = 0.94f, FIT_OUT = 0.8f, FIT_IN = 4.0f;
 static float R_UNIT, SLIDE, DIST0;
@@ -22,9 +22,9 @@ static const V3 KEY = {-0.4f / 1.0897f, 0.9f / 1.0897f, 0.5f / 1.0897f};    // t
 
 struct Slot { float x, y, z, dist, rate, phase; };
 static Slot SLOTS[24];
-struct Ball { Slot s; float g, gv, grow; };   // g: 1 = gathered into the form, 0 = scattered
-static Ball balls[MAX_PER_DAY];
-static int nBalls = 0;
+struct Ball { Slot s; float g, gv, grow; bool leaving; };   // g: 1 = gathered into the form, 0 = scattered
+static Ball balls[MAX_BALLS];
+static int nBalls = 0, todayN = 0, seenDay = 1;   // all of them, today's, and the day they belong to
 static bool grain = false;   // which surface
 
 enum { TRUNK, RECLINE, HEAD, SHOULDER, TILT, PROT, ELEVL, ELEVR, ROLL, STILT, WILT, DEEP, AWAY, NCH };
@@ -73,9 +73,8 @@ static void enter(bool isGrain) {
   grain = isGrain;
   const float s = stackRaw();
   stackF = stackT = s;
-  nBalls = 0;
-  const int want = min(MAX_PER_DAY, (int)(deskSec / BALL_SECONDS));
-  while (nBalls < want) { balls[nBalls] = {SLOTS[nBalls % 24], 1 - s, 0, 1}; nBalls++; }
+  nBalls = todayN = 0; seenDay = dayNo;
+  while (todayN < min(ballsToday, MAX_PER_DAY)) { balls[nBalls++] = {SLOTS[todayN % 24], 1 - s, 0, 1, false}; todayN++; }
   for (auto &g : mo) g = Glide();
   fitFocal = -1; envKey = -1;
 }
@@ -131,7 +130,10 @@ static const float POSES[15][5] = {{0, 0, 0, 0, 0}, {1, 0, 0, 0, 0}, {-1, 0, 0, 
 static Bounds envB;
 static Bounds frameEnvelope(float total) {
   const int key = iround(total * 50);   // (recomputed when the volume has grown a little)
+  static int wait = 0;
   if (key == envKey && nBalls == envN) return envB;
+  if (envKey >= 0 && ++wait < 6) return envB;   // still changing (metaballs growing in or shrinking away): every 6th frame
+  wait = 0;                                     // is plenty, as the framing eases after it
   const float Rt = R_UNIT * cbrtf(total), dR = fmaxf(R_UNIT * 0.3f, Rt * 0.14f);
   Bounds out = {-1e9f, 1e9f, 0};
   static BPart parts[MAXP];
@@ -169,7 +171,7 @@ static Bounds frameEnvelope(float total) {
 
 // ---- this frame's form ----
 struct Part { float sx, y, r, k; };   // a metaball or droplet as seen: across, height (around the form's centre), size, blend
-static Part parts[MAX_PER_DAY + 6];
+static Part parts[MAX_BALLS + 6];
 static int nParts = 0;
 static float Rc, Rtot, cy, stU, stD, nar, comp, shk, faC, faS, slideK, uSTilt, yMid, band, dScale;
 static float scale, camA, boxHalfX, boxTop, boxBottom, gw, gwPx, wBlur;
@@ -471,13 +473,20 @@ static void update(float t, float dt) {
   const float a = 1 - expf(-dt / 1.2f), creep = 1 - expf(-dt / 25);
   stackF += (stackRaw() - stackF) * a;
   if (fabsf(stackF - stackT) > 0.035f) stackT = stackF; else stackT += (stackF - stackT) * creep;
-  const int want = min(MAX_PER_DAY, (int)(deskSec / BALL_SECONDS));
-  while (nBalls < want) { balls[nBalls] = {SLOTS[nBalls % 24], 0, 0, 0}; nBalls++; }
+  if (dayNo != seenDay) { seenDay = dayNo; todayN = 0; for (int i = 0; i < nBalls; i++) balls[i].leaving = true; }   // a new day
+  while (todayN < min(ballsToday, MAX_PER_DAY) && nBalls < MAX_BALLS) { balls[nBalls++] = {SLOTS[todayN % 24], 0, 0, 0, false}; todayN++; }
+  int kept = 0;
   for (int i = 0; i < nBalls; i++) {
-    Ball &b = balls[i]; Glide g{b.g, b.gv};
-    glide(g, 1 - stackT, 5.6f / b.s.rate, dt);
-    b.g = clampf(g.x, 0, 1); b.gv = g.v; b.grow = fminf(1, b.grow + dt / 3);
+    Ball b = balls[i];
+    if (b.leaving) { b.grow -= dt / 3; if (b.grow <= 0) continue; }   // yesterday's shrink away (never joining the core)
+    else {
+      Glide g{b.g, b.gv};
+      glide(g, 1 - stackT, 5.6f / b.s.rate, dt);
+      b.g = clampf(g.x, 0, 1); b.gv = g.v; b.grow = fminf(1, b.grow + dt / 3);
+    }
+    balls[kept++] = b;
   }
+  nBalls = kept;
   layout(t, dt);
   buildGrid(t);
   if (grain) sand(t);
