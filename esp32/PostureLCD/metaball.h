@@ -232,21 +232,28 @@ static void layout(float t, float dt) {
   slideK = (sinf(-sm[ROLL]) * 0.9f + sinf(uSTilt) * 0.6f) * Rc;
   yMid = 0.5f * Rc * (stU - stD); band = (0.3f * Rc + 0.03f) * 0.5f * (stU + stD);
   dScale = 0.9f / sqrtf(1 + shk * shk);
-  // framing: hold the envelope (it changes only as desk time adds volume); widen quickly if the shape reaches past it
-  Bounds nw = frameEnvelope(total);
-  shapeBounds(now, nNow, Rc, sm[TRUNK] - sm[RECLINE], comp, tilt, -(sinf(sm[ROLL]) * 0.9f + sinf(sm[STILT]) * 0.6f), cy, nw,
-              grain ? SAND_ROOM * Rtot * sm[WILT] : 0);
-  const float persp = DIST0 / fmaxf(DIST0 - nw.halfX, 1), halfX = nw.halfX * persp, midY = (nw.top + nw.bottom) / 2;
-  const float want = FIT * DIST0 / fmaxf(fmaxf(halfX / ((float)W / H), (nw.top - nw.bottom) / 2 * persp), 0.05f);
-  const float tau = fitFocal > 0 && want < fitFocal ? FIT_OUT : FIT_IN, k = fitFocal < 0 ? 1 : 1 - expf(-fminf(0.2f, dt) / tau);
-  fitFocal = fitFocal < 0 ? want : fitFocal + (want - fitFocal) * k;
-  fitYw += (midY - fitYw) * (k >= 1 ? 1 : k);
-  scale = clampf(fitFocal, 0.5f, 40) * (H / 2) / DIST0;   // pixels per unit at the form
-  // the part of the screen worth working out: the shape as it is now (the frame leaves room for every posture)
+  // the shape as it is now (also the part of the screen worth working out)
   Bounds cur = {-1e9f, 1e9f, 0};
   shapeBounds(now, nNow, Rc, sm[TRUNK] - sm[RECLINE], comp, tilt, -(sinf(sm[ROLL]) * 0.9f + sinf(sm[STILT]) * 0.6f), cy, cur,
               grain ? SAND_ROOM * Rtot * sm[WILT] : 0);
   boxHalfX = cur.halfX; boxTop = cur.top; boxBottom = cur.bottom;
+  // framing (the LCD's own; the app aims at the envelope's middle instead): the form at rest sits in the middle of the
+  // screen, SIZE times bigger than the envelope's zoom would make it (the envelope changes only as desk time adds
+  // volume, so the form keeps its size as metaballs are added; SIZE makes it about 0.8 times the jello blob's size, as
+  // in the app). The frame widens quickly only while the shape as it is now would reach past the screen (metaballs
+  // scattered or drifting in), and settles back slowly.
+  const Bounds env = frameEnvelope(total);
+  const float mid = Rtot * 1.4f;   // the form's centre at rest (poor health still sinks it a little, as in the app)
+  const float SIZE = grain ? 1.4f : 1.7f;   // (the particle's soft blur already makes it look bigger)
+  auto fitFor = [&](float hx, float above, float below) {   // the zoom that fits these extents around the middle
+    const float persp = DIST0 / fmaxf(DIST0 - hx, 1);
+    return FIT * DIST0 / fmaxf(fmaxf(hx * persp / ((float)W / H), fmaxf(above, below) * persp), 0.05f);
+  };
+  const float want = fminf(SIZE * fitFor(env.halfX, (env.top - env.bottom) / 2, 0), fitFor(cur.halfX, cur.top - mid, mid - cur.bottom));
+  const float tau = fitFocal > 0 && want < fitFocal ? FIT_OUT : FIT_IN, k = fitFocal < 0 ? 1 : 1 - expf(-fminf(0.2f, dt) / tau);
+  fitFocal = fitFocal < 0 ? want : fitFocal + (want - fitFocal) * k;
+  fitYw += (mid - fitYw) * (k >= 1 ? 1 : k);
+  scale = clampf(fitFocal, 0.5f, 40) * (H / 2) / DIST0;   // pixels per unit at the form
   // colours: the posture tint (the person's colours), blended by strength, at most 30%
   const float tw[5] = {sm[TRUNK], sm[RECLINE], sm[HEAD], fabsf(sm[TILT]) / MAX_TILT, fmaxf(sm[PROT], fmaxf(sm[ELEVL], sm[ELEVR]))};
   const int ti[5] = {C_SLUMP, C_RECLINE, C_HEAD, C_LEAN, C_TENSE};

@@ -727,6 +727,10 @@ function createEma({ glCanvas, pcCanvas, view, shared = null, orbit = null }) {
   function resize(){}   // Posture Buddy: the visual sets the canvas size
 
   const FIT = 0.94, FIT_OUT = 0.8, FIT_IN = 4.0;     // Posture Buddy: share of the screen the frame fills; easing out / back in (s)
+  // Posture Buddy: how much bigger the form is drawn than the frame below would make it (the framing keeps its size the
+  // same as metaballs are added): about 0.8 times the jello blob's size on screen. The particle's soft blur already
+  // makes it look bigger, so it grows less. The form stays where it was on the screen.
+  const SIZE = () => view.grain ? 1.4 : 1.7;
   const fit = { focal: null, y: null, t: null };     // per renderer, so each screen fits its own shape
   // ---- Framing. The camera holds still: the frame is the envelope of the shapes this desk-time volume takes at
   // every posture's full strength (trunk +/-1, forward head, ear-shoulder-hip, side balance with head and shoulder
@@ -912,12 +916,23 @@ function createEma({ glCanvas, pcCanvas, view, shared = null, orbit = null }) {
     const halfX = now.halfX * persp;
     const short = Math.min(canvas.width, canvas.height), roomX = canvas.width / short, roomY = canvas.height / short;
     const midY = (top + bottom) / 2;
-    const wantFocal = FIT * dist0 / Math.max(halfX / roomX, (top - bottom) / 2 * persp / roomY, 0.05);
+    const baseFocal = FIT * dist0 / Math.max(halfX / roomX, (top - bottom) / 2 * persp / roomY, 0.05);
+    // SIZE times closer, aimed so the form's centre (at rest) stays where it was on the screen; as much of SIZE as
+    // keeps the shape as it is now inside the frame (metaballs scattered or drifting in widen it, then it settles back)
+    const c0 = Rtot * 1.4, aimAt = r => c0 + (midY - c0) / r;
+    const cur = shapeBounds(parts, Rc, sm.trunk - sm.recline, compNow, sm.tilt, -(Math.sin(sm.roll) * 0.9 + Math.sin(sm.stilt) * 0.6), cy,
+                            { top: -Infinity, bottom: Infinity, halfX: 0 }, view.grain ? SAND_ROOM * Rtot * sm.wilt : 0);
+    const curP = dist0 / Math.max(dist0 - cur.halfX, 1);
+    const fits = r => baseFocal * r <= FIT * dist0 / Math.max(cur.halfX * curP / roomX, Math.max(cur.top - aimAt(r), aimAt(r) - cur.bottom) * curP / roomY, 0.05);
+    let rIn = 1, rOut = SIZE();
+    if (fits(rOut)) rIn = rOut;
+    else for (let i = 0; i < 12; i++) { const m = (rIn + rOut) / 2; if (fits(m)) rIn = m; else rOut = m; }
+    const wantFocal = baseFocal * rIn, wantY = aimAt(rIn);
     // widen quickly (never cut the form off), settle back slowly
     const tau = fit.focal !== null && wantFocal < fit.focal ? FIT_OUT : FIT_IN;
     const k = fit.t === null ? 1 : 1 - Math.exp(-Math.min(0.2, Math.max(0, tReal - fit.t)) / tau);
     fit.focal = fit.focal === null ? wantFocal : fit.focal + (wantFocal - fit.focal) * k;
-    fit.y = fit.y === null ? midY : fit.y + (midY - fit.y) * k;
+    fit.y = fit.y === null ? wantY : fit.y + (wantY - fit.y) * k;
     fit.t = tReal;
     const o = O(), focal = Math.min(40, Math.max(0.5, fit.focal * view.focal / 1.9)) * o.zoom;
 

@@ -53,8 +53,7 @@ screen; each visual keeps its own, ↺ resets only those, and they're remembered
   never stand still: the liquid's ink is stirred round, billows and sinks like ink dropped in water, and the particle's
   gradient turns round the form while its colour patches flow.
 
-A colour that is too dark, too light or too grey is gently adjusted (a white dot on the swatch, the reason underneath),
-and colours that look alike get a warning; the metaballs show only the white dot, no text.
+A colour that is too dark, too light or too grey is gently adjusted, shown by a white dot on the swatch (no text).
 
 URL options: `?visual=ema-liquid|ema-grain|ema-dandelion|blob`, `?model=lite|full|heavy` (lite is the default; heavy is more accurate but slower, and calibration is kept per model), `?hz=15` (inference rate), `?studymin=22` (study session length, shorten for a dry run),
 `?src=front-man&autocal=1` (run on a test photo instead of the webcam; `visual`, `src` and `autocal` apply once and are then
@@ -227,6 +226,9 @@ GPU. The screen page reports its size, so the frames match its shape (544×960 o
 
 Every visual frames itself so it fills the screen without being cut off. The EMA visuals frame the form as it is now
 (about three-quarters of the screen, easing as it changes; ~29 fps for the liquid metaball on a portrait screen). The
+metaballs are drawn 1.7× (liquid) and 1.4× (particle) bigger than that frame would make them, about 0.8 times the
+jello blob's size; the frame widens only while metaballs are scattered or drifting in, then settles back. On the
+ESP32's own Bluetooth drawing, the metaballs sit in the middle of the screen. The
 blob frames itself from its own geometry: up to 2× closer than its LCD framing while compact, widening in the same frame
 whenever anything would come within 7.5% of an edge (checked frame by frame through sudden switches between extreme
 postures, on the Pi and on the ESP32's 4:3 LCD); `?zoom=1.5` fixes the blob's shot instead.

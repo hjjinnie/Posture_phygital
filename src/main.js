@@ -466,8 +466,8 @@ setDisplay(q.get("display") || store("display"));
 if (q.get("connect") === "1" && display.target === "pi") display.connect().then(() => banner(""), e => banner(e.message, 10000));  // no picker needed
 
 // ---- Colours (src/palette.js): the jello blob's three picks become its seven colours; each metaball has three of its own ----
-// Each pick is a free colour picker; too dark, too light or too grey picks are gently adjusted (white dot on the swatch,
-// the reason underneath). The blob's good posture is automatic unless chosen on a strip that only offers hues clear of
+// Each pick is a free colour picker; too dark, too light or too grey picks are gently adjusted (white dot on the swatch;
+// no notes or warnings are shown). The blob's good posture is automatic unless chosen on a strip that only offers hues clear of
 // its picks. The row shows the colours of the visual on screen, and ↺ resets only those.
 const PICKS = ["trunk", "headSide", "shoulders"];
 // The metaballs' swatch tips: where each colour shows, and the posture that pulls the form toward it.
@@ -506,9 +506,6 @@ function applyColours() {
     });
     drawBar(META_KINDS[name], meta.colours.body[META_KINDS[name]]);
   }
-  // the notes and warnings under the blob's swatches (none for the metaballs: their swatches only show the white dot)
-  const lines = kind === "blob" ? [...palette.notes, ...palette.warnings] : [];
-  $("colNote").replaceChildren(...lines.map(s => Object.assign(document.createElement("div"), { textContent: s })));
   drawStrip();
 }
 const saveBlob = () => { store("colours", JSON.stringify(picks)); applyColours(); };
