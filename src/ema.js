@@ -544,6 +544,12 @@ function createEma({ glCanvas, pcCanvas, view, shared = null, orbit = null }) {
     pace: 1.2,         // posture 1.2x slower than the blob (after user testing: at the blob's speed the forms looked jumpy)
     calm: 1,           // Motion slider: 0.5 (more responsive) … 2 (calmer)
   };
+  // Today's metaballs (one per 20 min) keep the earlier slow, steady follow of ear–shoulder–hip as they gather into the
+  // form or scatter from it: a 1.2 s filter on the score, changes under ~2 score points only creeping in (over 25 s),
+  // and a 5.6 s glide (each ball a little faster or slower). Camera noise never jostles them, and a new metaball drifts
+  // in gently instead of snapping to the core.
+  const BALL_MOTION = { inputTau: 1.2, deadband: 0.035, creep: 25, glide: 5.6 };
+  const ballStack = { f: 0, t: 0 };   // ear–shoulder–hip as the balls follow it: filtered, then deadbanded
   const IDEAL = 90, WORST = 30;
   const MAX_TILT      = 50 * Math.PI / 180;
   const ORBIT0 = { az: 0, el: orbitStart(view), el0: orbitStart(view), zoom: 1, pan: [0, 0, 0] };   // the view as it starts (no mouse)
@@ -648,17 +654,22 @@ function createEma({ glCanvas, pcCanvas, view, shared = null, orbit = null }) {
       [m.x, m.v] = glide(m.x, m.v, m.t, glideTime(k), dt);
       sm[k] = m.x;
     }
-    // metaballs gather/scatter as ear-shoulder-hip glides (each ball a little faster or slower)
-    const target = 1 - mo.stack.t;
+    // today's metaballs gather/scatter with ear-shoulder-hip on their own slow, steady follow (BALL_MOTION)
+    const a = 1 - Math.exp(-dt / (BALL_MOTION.inputTau * MOTION.calm)), creep = 1 - Math.exp(-dt / BALL_MOTION.creep);
+    ballStack.f += (rawDev('stack') - ballStack.f) * a;
+    if (Math.abs(ballStack.f - ballStack.t) > BALL_MOTION.deadband) ballStack.t = ballStack.f;
+    else ballStack.t += (ballStack.f - ballStack.t) * creep;
+    const target = 1 - ballStack.t;
     for (const b of S.balls){
       if (b.leaving) continue;
-      [b.g, b.gv] = glide(b.g, b.gv || 0, target, glideTime('stack') / b.rate, dt);
+      [b.g, b.gv] = glide(b.g, b.gv || 0, target, BALL_MOTION.glide * MOTION.calm / b.rate, dt);
       b.g = clamp(b.g, 0, 1);
     }
   }
   function settleMotion(){                                     // jump straight to the current scores (stills, presets)
     for (const k of MO_KEYS){ const m = mo[k]; m.t = m.x = rawDev(k); m.v = 0; sm[k] = m.x; }
-    for (const b of S.balls){ if (!b.leaving){ b.g = 1 - mo.stack.t; b.gv = 0; } }
+    ballStack.f = ballStack.t = rawDev('stack');
+    for (const b of S.balls){ if (!b.leaving){ b.g = 1 - ballStack.t; b.gv = 0; } }
     S.homeShown = S.home;
   }
 
