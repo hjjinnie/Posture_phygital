@@ -8,8 +8,10 @@
 // Drawn on the Pi: BleTransport sends only the posture (~30 times a second) and the screen settings over Bluetooth
 // (Web Bluetooth, Chrome/Edge) to pi/posture_ble.py, and the Pi draws the visual itself (pi/live.js). No network,
 // no addresses; the renderer here only draws the preview.
+// Drawn on the ESP32-S3: EspBleTransport does the same with the ESP32 LCD board (esp32/PostureLCD), over its own
+// Bluetooth service, so the board only appears under its own option; the board draws a flat version of each visual.
 import * as THREE from "three";
-import { colourBytes } from "./palette.js";
+import { colourBytes, coloursFor } from "./palette.js";
 
 // Framing. Each visual's display camera has a default shot (zoom 1). With zoom "auto" the shot is fitted to the
 // visual every frame from its own geometry (visual.screenBounds): as close as maxZoom while the visual is compact,
@@ -20,6 +22,7 @@ export const TARGETS = {
   pi: { label: "Raspberry Pi (HDMI)", width: 960, height: 540, fps: 30, quality: 0.85, zoom: "auto", maxZoom: "visual" },
   ble: { label: "Raspberry Pi (Bluetooth)", width: 270, height: 480, fps: 30, zoom: "auto", maxZoom: "visual" },
   esp32: { label: "ESP32 LCD (USB serial)", width: 320, height: 240, fps: 20, quality: 0.8, zoom: "auto", maxZoom: 1 },
+  esp32ble: { label: "ESP32 LCD (Bluetooth)", width: 320, height: 240, fps: 30, zoom: "auto", maxZoom: 1 },
 };
 const FILL = 0.85;     // content stays within 85% of the half-frame: a 7.5% margin to every edge
 const IN_TAU = 2.5;    // seconds; moving in again is slow so the shot doesn't pump
@@ -66,7 +69,8 @@ export class DisplayLink {
     this.bright = t.bright ?? 1;    // stream brightness: 1 = unchanged, higher lifts faint and mid tones
     this.maxZoom = t.maxZoom;
     this.half = null;          // current auto-framed vertical half-angle tangent
-    this.transport = target === "pi" ? new PiTransport(host) : target === "ble" ? new BleTransport() : new SerialTransport();
+    this.transport = target === "pi" ? new PiTransport(host) : target === "ble" ? new BleTransport()
+      : target === "esp32ble" ? new EspBleTransport() : new SerialTransport();
     this.state = null;         // Bluetooth: the posture the visual is showing, and its name (set by the app)
     this.visualName = null;
     this.transport.onclose = () => this.onchange();
@@ -172,12 +176,14 @@ export class DisplayLink {
     this.visual.renderLcd(this.renderer);
   }
 
-  // Bluetooth: send the posture at this.fps (and the settings whenever they change); the Pi draws the visual.
-  // The preview here refreshes a few times a second.
+  // Bluetooth: send the posture at this.fps (and the settings whenever they change); the Pi (or the ESP32 board) draws
+  // the visual. The preview here refreshes a few times a second.
   #tickState(now) {
     const tr = this.transport;
+    const config = () => tr.configBytes ? tr.configBytes(this.visualName, this.flip, this.bright, this.colours)   // the ESP32 board's own settings message
+      : configBytes(this.visualName, this.flip, this.bright, this.colours);
     if (tr.connected && this.state && now - this.lastSent >= 1000 / this.fps - 8
-        && tr.sendState(stateBytes(this.state), configBytes(this.visualName, this.flip, this.bright, this.colours))) {
+        && tr.sendState(stateBytes(this.state), config())) {
       if (this.lastSent) this.stats.fps += (1000 / Math.max(now - this.lastSent, 1) - this.stats.fps) * 0.1;
       this.lastSent = now;
     }
@@ -385,6 +391,98 @@ class BleTransport {
 
   // One Bluetooth operation at a time (overlapping ones are rejected): the settings first whenever they've changed,
   // otherwise the posture. Returns false if the link is still busy with the last one.
+  sendState(state, config) {
+    if (this.busy || !this.connected) return false;
+    this.busy = true;
+    const key = config.join(",");
+    const op = key !== this.sentConfig
+      ? this.chars.config.writeValueWithResponse(config).then(() => { this.sentConfig = key; })
+      : this.chars.state.writeValueWithoutResponse(state);
+    op.catch(e => { this.note = `Bluetooth: ${e.message}`; }).finally(() => { this.busy = false; });
+    return true;
+  }
+}
+
+// ---- ESP32-S3 LCD over Bluetooth LE: posture and settings only; the board draws the visual (esp32/PostureLCD) ----
+// The same posture message as the Pi's, on the board's own service (so it never appears under the Pi's option, nor the
+// Pi under this one). The settings carry the person's colours already worked out (src/palette.js coloursFor), so the
+// board needs none of the colour maths.
+const ESP_BLE = {
+  service: "6e3a1001-7b2c-4f5d-9e8a-3c1d5b7a2f40",
+  state: "6e3a1002-7b2c-4f5d-9e8a-3c1d5b7a2f40",    // 20 bytes (as the Pi's), write without response
+  config: "6e3a1003-7b2c-4f5d-9e8a-3c1d5b7a2f40",   // 37 bytes, write
+  status: "6e3a1004-7b2c-4f5d-9e8a-3c1d5b7a2f40",   // 6 bytes, notify: fps, width, height, screens
+};
+const ESP_VISUALS = ["blob", "ema-liquid", "ema-grain", "ema-dandelion"];   // the board's list (index in the settings)
+const ESP_COLOURS = ["calm", "slump", "recline", "head", "lean", "tense", "murky"];
+// Settings, 37 bytes: visual, orientation (BLE_FLIPS), brightness x10, version 1, then 11 colours as RGB: the seven named
+// ones (the jello blob's, or a metaball's posture tints and poor health) and a metaball's four body colours (0 if unused).
+function espConfigBytes(name, flip, bright, bytes) {
+  const c = coloursFor(name, bytes) ?? {}, body = c.body ? Object.values(c.body)[0] : [];
+  const hex = [...ESP_COLOURS.map(k => c[k] ?? 0), ...[0, 1, 2, 3].map(i => body[i] ?? 0)];
+  const out = new Uint8Array(4 + hex.length * 3);
+  out.set([Math.max(0, ESP_VISUALS.indexOf(name)), Math.max(0, BLE_FLIPS.indexOf(flip)), Math.round(Math.min(Math.max(bright, 1), 25) * 10), 1]);
+  hex.forEach((h, i) => out.set([h >> 16 & 255, h >> 8 & 255, h & 255], 4 + i * 3));
+  return out;
+}
+
+let espDevice = null;   // the board chosen in Chrome's Bluetooth chooser; reconnecting in this page needs no chooser
+
+class EspBleTransport {
+  constructor() { this.chars = null; this.busy = false; this.sentConfig = null; this.wanted = false; this.note = ""; this.onclose = () => {}; this.cfg = { key: "", bytes: null }; }
+  get supported() { return !!navigator.bluetooth; }
+  get sendsState() { return true; }
+  get connected() { return !!this.chars && !!espDevice?.gatt.connected; }
+
+  // The settings message (worked out again only when something in it changes).
+  configBytes(name, flip, bright, colours) {
+    const key = `${name}|${flip}|${bright}|${colours}`;
+    if (key !== this.cfg.key) this.cfg = { key, bytes: espConfigBytes(name, flip, bright, colours) };
+    return this.cfg.bytes;
+  }
+
+  async connect() {
+    if (!navigator.bluetooth) throw new Error("this browser can't use Bluetooth from a website. Use Chrome or Edge");
+    espDevice ??= await navigator.bluetooth.requestDevice({ filters: [{ services: [ESP_BLE.service] }], optionalServices: [ESP_BLE.service] });
+    espDevice.ongattserverdisconnected = () => this.#dropped();
+    this.wanted = true;
+    const server = await espDevice.gatt.connect();
+    const svc = await server.getPrimaryService(ESP_BLE.service);
+    const state = await svc.getCharacteristic(ESP_BLE.state), config = await svc.getCharacteristic(ESP_BLE.config);
+    const status = await svc.getCharacteristic(ESP_BLE.status);
+    this.chars = { state, config, status };
+    this.sentConfig = null;
+    this.note = "connected";
+    try {
+      status.addEventListener("characteristicvaluechanged", e => this.#status(e.target.value));
+      await status.startNotifications();
+    } catch {}
+  }
+
+  #status(v) {
+    if (v.byteLength < 6) return;
+    this.note = `ESP32 drawing ${v.getUint8(0)} fps at ${v.getUint16(1, true)}×${v.getUint16(3, true)}`;
+  }
+
+  // Out of range or the board restarted: keep trying every few seconds until it's back or Disconnect is pressed.
+  #dropped() {
+    if (!this.chars && !this.wanted) return;
+    this.chars = null;
+    this.note = "reconnecting…";
+    this.onclose();
+    const retry = () => this.wanted && !this.connected && this.connect().then(() => this.onclose(), () => setTimeout(retry, 3000));
+    setTimeout(retry, 2000);
+  }
+
+  async disconnect() {
+    const had = this.chars || this.wanted;
+    this.wanted = false;
+    this.chars = null;
+    if (espDevice?.gatt.connected) espDevice.gatt.disconnect();
+    if (had) this.onclose();
+  }
+
+  // One Bluetooth operation at a time: the settings first whenever they've changed, otherwise the posture.
   sendState(state, config) {
     if (this.busy || !this.connected) return false;
     this.busy = true;

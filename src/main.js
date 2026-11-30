@@ -591,7 +591,7 @@ applyColours();
 function renderDisplayStatus() {
   const s = display.stats;
   $("lcdBtn").textContent = display.connected ? "Disconnect" : "Connect";
-  const ble = display.target === "ble";
+  const ble = display.target === "ble" || display.target === "esp32ble";
   $("lcdStatus").textContent = !display.supported ? `Needs Chrome or Edge (${ble ? "Web Bluetooth" : "Web Serial"})`
     : display.connected ? (ble ? `${s.fps.toFixed(0)} updates/s` : `${s.fps.toFixed(0)} fps · ${s.kb.toFixed(0)} KB/frame`) + (s.note ? ` · ${s.note}` : "")
     : ble && s.note === "reconnecting…" ? "Bluetooth link lost · reconnecting…"
@@ -611,6 +611,9 @@ $("lcdBtn").onclick = async () => {
     banner(display.target === "ble" ? (e.name === "NotFoundError"
         ? "No Pi chosen. Pick “Posture Buddy” in Chrome's Bluetooth list; if it isn't there, check the Pi is on and nearby and Bluetooth is on here"
         : `Pi (Bluetooth): ${e.message}`)
+      : display.target === "esp32ble" ? (e.name === "NotFoundError"
+        ? "No board chosen. Pick “ESP32 Posture LCD” in Chrome's Bluetooth list; if it isn't there, check the board is powered and nearby and Bluetooth is on here"
+        : `ESP32 LCD (Bluetooth): ${e.message}`)
       : e.name === "NotFoundError" ? "No port chosen. In Chrome or Edge, pick “USB JTAG/serial debug unit”."
       : display.target === "pi" ? `Pi screen: ${e.message}`
       : `LCD: ${e.message}`, 12000);

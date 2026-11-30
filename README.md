@@ -312,6 +312,21 @@ arduino-cli compile --upload -p /dev/cu.usbmodem14201 -b "esp32:esp32:esp32s3:CD
 The SPI clock is 80 MHz. If the image shows noise or wrong colours, set `SPI_HZ` to 40 MHz in the sketch.
 `?display=esp32&dispfps=20` picks it from the URL.
 
+### Over Bluetooth (the board draws)
+
+**ESP32 LCD (Bluetooth)** under **Screen**: no cable for data. As with the Pi over Bluetooth, the app sends only the
+posture and the settings (visual, orientation, brightness and the person's colours, already worked out), and the board
+draws the visual itself at 320×240: a flat (2D) version of each of the four visuals with the app's motion, colours and
+day model (`esp32/PostureLCD`, for the Seeed XIAO ESP32-S3 or the N16R8 board above; both need PSRAM). Its
+Bluetooth service is its own, so the board ("ESP32 Posture LCD" in Chrome's list) appears only under this option and the
+Pi only under its own. Measured on the N16R8 board (SPI 80 MHz): jello blob 25–39 fps, metaballs 25–57, dandelion 54.
+The day starts at every power-on.
+
+Flash `esp32/PostureLCD` (wiring for each board and the `arduino-cli` commands are at the top of the sketch; the same
+libraries as above), then set **Screen** to *ESP32 LCD (Bluetooth)*, press **Connect** and pick "ESP32 Posture LCD".
+Over USB serial it also takes test commands (pick a visual, set a posture or the desk time, take a screenshot) without
+the app.
+
 ## Body → visual
 
 | posture dimension | frontal-camera signal | EMA liquid metaball | EMA dandelion | jello blob |
