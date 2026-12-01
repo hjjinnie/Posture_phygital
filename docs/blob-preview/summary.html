@@ -1,0 +1,94 @@
+<!doctype html>
+<!-- Stills of the current jello blob (src/blob.js) for the "Visualization Summary" Google Doc.
+     One fixed camera; every input stays at its neutral value except the ones each shot names. Preview only. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blob stills</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
+} }
+</script>
+<style>
+  html, body { margin: 0; background: #0b0e11; }
+  #out { display: block; }
+  #stage { position: fixed; left: 0; top: 0; width: 300px; height: 300px; visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="out"></canvas>
+<div id="stage"></div>
+<script type="module">
+import { JelloBlob } from "../../src/blob.js";
+
+// Neutral: every posture score 100, health 90, in view, no desk time.
+const BASE = { trunk: 0, lateral: 0, head: 0, headRoll: 0, shoulderTilt: 0, protraction: 0, elevL: 0, elevR: 0, wellbeing: 0.9, confidence: 1 };
+// Severity = 1 - score/100. All-scores rows also set health to the same level (health is the slow average of the score).
+const all = (sev, health) => ({ trunk: sev, head: sev, lateral: sev, protraction: sev, wellbeing: health });
+const BAD = 0.7;   // score 30
+const SHOTS = [
+  ["overall_good", "All scores 95", all(0.05, 0.95)],
+  ["overall_mid", "All scores 75", all(0.25, 0.75)],
+  ["overall_bad", "All scores 35", all(0.65, 0.35)],
+  ["good", "Good (100)", {}],
+  ["trunk_bad", "Trunk slump 30", { trunk: BAD }],
+  ["head_bad", "Forward head 30", { head: BAD }],
+  ["esh_bad", "Ear–shoulder–hip 30", { trunk: 0.585, head: 0.585 }],   // 0.5·t + 0.7·h = 0.70
+  ["side_bad", "Side balance 30 (right)", { lateral: BAD }],
+  ["sh_roll_bad", "Shoulders rolled fwd 30", { protraction: BAD }],
+  ["sh_raise_bad", "Shoulders raised 30", { elevL: BAD, elevR: BAD }],
+  ["health_low", "Health 30", { wellbeing: 0.3 }],
+  ["away", "Nobody in view", { confidence: 0 }],
+  ["desk_3h", "3 h at the desk", {}, 180],
+];
+const CAM = new URLSearchParams(location.search).get("cam")?.split(",").map(Number) || [0, 1.62, 4.3, 1.18];   // camera y, z, target y
+
+const SS = 2, W = 300;
+const v = new JelloBlob(document.getElementById("stage"), { pixelRatio: SS, maxPixels: Infinity });
+v.renderer.setPixelRatio(SS); v.resize();
+v.controls.minDistance = 0.5;
+const tile = document.createElement("canvas"); tile.width = tile.height = W * SS;
+const tg = tile.getContext("2d");
+window.SHOTS = {};
+for (const [name, , state, deskMin = 0] of SHOTS) {
+  v.setTarget({ ...BASE, ...state });
+  v.setDeskTime(deskMin);
+  v.camera.position.set(0, CAM[1], CAM[2]); v.controls.target.set(0, CAM[3], 0); v.controls.update();
+  v.settle(30, 20);   // long enough for the slow shoulder-droplet springs to arrive
+  v.render();
+  tg.drawImage(v.renderer.domElement, 0, 0, W * SS, W * SS);
+  window.SHOTS[name] = tile.toDataURL("image/png");
+}
+
+// Shoulders, bad: rolled forward (left) and raised (right) side by side, each the middle half of its still (same scale)
+{
+  const P = W * SS, half = P / 2, both = document.createElement("canvas"); both.width = both.height = P;
+  const bg = both.getContext("2d");
+  for (const [k, name] of ["sh_roll_bad", "sh_raise_bad"].entries()) {
+    const im = new Image(); im.src = window.SHOTS[name]; await im.decode();
+    bg.drawImage(im, P / 4, 0, half, P, k * half, 0, half, P);
+  }
+  bg.fillStyle = "#2a3038"; bg.fillRect(half - 1, 0, 2, P);
+  window.SHOTS.sh_both = both.toDataURL("image/png");
+  SHOTS.push(["sh_both", "Shoulders 30: rolled fwd | raised", {}]);
+}
+
+// contact sheet for checking
+const COLS = 5, T = 200, G = 10, L = 22;
+const out = document.getElementById("out"), rows = Math.ceil(SHOTS.length / COLS);
+out.width = COLS * (T + G) + G; out.height = rows * (T + L + G) + G;
+const g = out.getContext("2d");
+g.fillStyle = "#0b0e11"; g.fillRect(0, 0, out.width, out.height);
+g.font = "600 12px -apple-system, system-ui, sans-serif"; g.fillStyle = "#e8eef5";
+for (const [i, [name, label]] of SHOTS.entries()) {
+  const x = G + (i % COLS) * (T + G), y = G + Math.floor(i / COLS) * (T + L + G);
+  g.fillText(label, x, y + 14);
+  const im = new Image(); im.src = window.SHOTS[name]; await im.decode();
+  g.drawImage(im, x, y + L, T, T);
+}
+document.title = "done";
+</script>
+</body>
+</html>

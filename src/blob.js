@@ -5,8 +5,10 @@
 //   8 droplets              = shoulders (tension buds them off the surface; relaxing pulls them back in)
 //   colour                  = which posture is active right now, muddied by sustained poor posture (wellbeing)
 //   gloss, clarity, height  = wellbeing (cloudy, dull, sagging and sinking when it has been bad for a while)
-//   setMood(joy, distress)  = rewards for how long a posture has lasted (the companion page): joy widens the smile, adds
-//                             a little bounce and grows leaf sprouts on top; distress frowns, shivers and sweats
+//   leaf sprouts            = time at the desk (like the EMA metaballs): one sprout every 20 min someone is in view, up to
+//                             6 at 2 h; each grows with health (slow), up to 1.5x the blob; paused while nobody is in view
+//   setMood(joy, distress)  = rewards for how long a posture has lasted (the companion page): joy widens the smile and
+//                             adds a little bounce; distress frowns, shivers and sweats
 // It floats: nothing is anchored to the ground; posture deforms it around its centre of mass.
 //
 // Rendered by raymarching a signed-distance field inside a proxy box, so pieces can split off and
@@ -41,19 +43,24 @@ const NS = 5, SEGS = NS - 1;
 const L_REST = 0, R_REST = 0.62, HOVER = 1.35;
 const BOX_MIN = new THREE.Vector3(-2.3, -0.02, -2.3), BOX_MAX = new THREE.Vector3(2.3, 3.3, 2.3);
 
-// [side (+1 = right), azimuth from the side axis toward the front, upward component,
-//  tension threshold, radius, travel beyond the surface, anchor spine node (unused: all now rise from the top)]
-// Few, small, deliberately uneven. Each is either in or out; the gooey neck only shows while it moves.
+// Shoulder droplets. Raised shoulders scatter them unevenly over the top of the head (each side's own droplets);
+// rolled-forward shoulders draw all of them together into one loose bunch above the head, slightly forward.
+// [side (+1 = right), tension threshold, radius,
+//  scatter spot (x across the head in head radii, height above the surface, forward in head radii),
+//  place in the bunch (x, y, z in bunch radii)]
 const DROPS = [
-  [ 1,  0.35,  0.55, 0.15, 0.115, 0.38, 3],
-  [ 1, -0.40,  1.00, 0.45, 0.075, 0.62, 3],
-  [ 1,  1.10, -0.10, 0.70, 0.060, 0.50, 2],
-  [-1,  0.60,  0.30, 0.20, 0.100, 0.46, 3],
-  [-1, -0.20,  0.85, 0.50, 0.065, 0.35, 3],
-  [-1,  1.25,  0.45, 0.75, 0.085, 0.70, 2],
+  [ 1, 0.15, 0.085, [ 0.22, 0.44,  0.10], [ 0.55,  0.30,  0.35]],
+  [ 1, 0.40, 0.062, [ 0.62, 0.36, -0.15], [ 0.95, -0.35, -0.10]],
+  [ 1, 0.60, 0.055, [ 0.08, 0.66, -0.20], [ 0.15,  1.00, -0.30]],
+  [ 1, 0.78, 0.050, [ 0.45, 0.58,  0.25], [ 0.45, -0.80,  0.60]],
+  [-1, 0.20, 0.080, [-0.30, 0.40,  0.15], [-0.60,  0.20,  0.40]],
+  [-1, 0.45, 0.058, [-0.66, 0.34, -0.05], [-0.90, -0.45, -0.20]],
+  [-1, 0.65, 0.052, [-0.12, 0.60,  0.22], [-0.10,  0.95,  0.25]],
+  [-1, 0.80, 0.048, [-0.50, 0.64, -0.22], [-0.45, -0.80, -0.55]],
 ];
 
-// State colours (sRGB hex; THREE.Color converts to linear).
+// State colours (sRGB hex; THREE.Color converts to linear). These are the defaults; the person's own colours
+// (src/palette.js) replace them through JelloBlob.setPalette.
 export const PALETTE = {
   calm:    { hex: 0x5fd6b4, name: "mint" },
   slump:   { hex: 0x4a52d8, name: "indigo" },
@@ -135,7 +142,7 @@ float sdBody(vec3 p) {
 }
 float sdDrops(vec3 p) {
   float d = 1e5;
-  for (int i = 0; i < ND; i++) if (uDrop[i].w > 0.001) d = min(d, sdRoundCone(p, uDrop[i].xyz, uTail[i].xyz, uDrop[i].w, uTail[i].w));
+  for (int i = 0; i < ND; i++) if (uDrop[i].w > 0.001) d = smin(d, sdRoundCone(p, uDrop[i].xyz, uTail[i].xyz, uDrop[i].w, uTail[i].w), 0.022);
   return d;
 }
 // Squash about the centre with constant volume: shorter and wider.
@@ -278,27 +285,200 @@ function bodySDF(p, u) {
   let d = sdRoundCone(p, sp[0], sp[1], sp[0].w, sp[1].w);
   for (let i = 1; i < sp.length - 1; i++) d = sminJS(d, sdRoundCone(p, sp[i], sp[i + 1], sp[i].w, sp[i + 1].w), 0.06);
   let dd = Infinity;
-  for (let i = 0; i < dr.length; i++) if (dr[i].w > 0.001) dd = Math.min(dd, sdRoundCone(p, dr[i], tl[i], dr[i].w, tl[i].w));
+  for (let i = 0; i < dr.length; i++) if (dr[i].w > 0.001) dd = dd === Infinity ? sdRoundCone(p, dr[i], tl[i], dr[i].w, tl[i].w) : sminJS(dd, sdRoundCone(p, dr[i], tl[i], dr[i].w, tl[i].w), 0.022);
   return sminJS(d, dd, u.uK.value);
 }
 
-// A little sprout: a stem with two leaves, pointing up (+y) from its base.
-function makeSprout() {
-  const g = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x7fd36a, roughness: 0.55, side: THREE.DoubleSide });
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.013, 0.13, 6).translate(0, 0.065, 0), mat);
-  const leaf = new THREE.Shape();
-  leaf.moveTo(0, 0); leaf.quadraticCurveTo(0.055, 0.045, 0, 0.13); leaf.quadraticCurveTo(-0.055, 0.045, 0, 0);
-  const geo = new THREE.ShapeGeometry(leaf, 8);
-  for (const side of [-1, 1]) {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.y = 0.115;
-    m.rotation.z = -side * 0.95;
-    g.add(m);
+// Desk-time sprouts: one every SPROUT_MIN minutes in view, in this order. [spread across the crown (rad, + = screen
+// left), lean back (rad)]
+// Each starts as a small seedling and grows with health (slow): full speed at 90+, slower below, not at all at 50 and
+// under; at full speed it is fully grown after SPROUT_GROW_SEC of desk time. Growth adds up and never shrinks (low
+// health withers it instead). Fully grown, its highest point stands at a random 60-100 % of the limit: SPROUT_REACH
+// blob radii above the head, i.e. 1.5x the blob's size. A new random set (heights, sizes, turns) every day.
+const SPROUT_MIN = 20;
+const SPROUTS = [[0, 0], [-0.45, 0], [0.48, 0], [-0.85, 0.05], [0.88, 0.05], [0.02, -0.5]];
+const SPROUT_GROW_SEC = 3600;
+const SPROUT_REACH = 0.5;
+const SPROUT_SCALE = 1.7 * R_REST / 0.55;   // sprout model units -> scene, at full size (the approved look)
+const sproutRate = health => smooth(0.5, 0.9, health);
+
+// A clay-like seedling (desk time), after soft 3D "clay" sprout illustrations: a chunky stem with a gentle S-curve and
+// two plump, rounded leaves with a soft crease. Each sprout turns its own way (the leaves point out in different
+// directions) and is a slightly different size, so a few of them look natural rather than copied. Matte with a soft
+// sheen. Low health withers it like a plant in winter: the leaf tips go first, green -> yellow -> ochre -> brown, the
+// stem turns olive, bends over, and the leaves hang and shrivel a little.
+const SPROUT_MAT = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.58, metalness: 0,
+  sheen: 0.7, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xeaffc6) });
+const SP_COL = {
+  leafBase: new THREE.Color(0x3a8a2a), leafTip: new THREE.Color(0xa8da4e),
+  stemBase: new THREE.Color(0x479232), stemTip: new THREE.Color(0x7cc044),
+  yellow: new THREE.Color(0xf2d04e), ochre: new THREE.Color(0xdc9c3c), brown: new THREE.Color(0x9a6230), stemDry: new THREE.Color(0xc2b04e),
+};
+const _cg = new THREE.Color(), _cd = new THREE.Color();
+// Colours by withering k (0 fresh .. 1 withered). Each vertex knows how far along its leaf or stem it is (u: 0 base .. 1 tip).
+function tintSprout(geo, k) {
+  const { u, under, stem } = geo.userData, col = geo.attributes.color.array;
+  for (let i = 0; i < u.length; i++) {
+    const t = u[i];
+    if (stem) { _cg.copy(SP_COL.stemBase).lerp(SP_COL.stemTip, t); _cd.copy(SP_COL.stemDry); }
+    else {
+      _cg.copy(SP_COL.leafBase).lerp(SP_COL.leafTip, Math.min(1, t * 1.05));
+      _cd.copy(SP_COL.yellow).lerp(SP_COL.ochre, 0.8 * smooth(0.45, 1, t) * smooth(0.45, 1, k)).lerp(SP_COL.brown, 0.7 * smooth(0.82, 1, t) * smooth(0.75, 1, k));   // brown only at the very tips
+    }
+    const a = clamp((k - (1 - t) * (stem ? 0.6 : 0.45)) / (stem ? 0.4 : 0.55), 0, 1);   // tips first
+    _cg.lerp(_cd, a);
+    if (under[i]) _cg.multiplyScalar(0.84);
+    col[3 * i] = _cg.r; col[3 * i + 1] = _cg.g; col[3 * i + 2] = _cg.b;
   }
+  geo.attributes.color.needsUpdate = true;
+}
+function withColour(geo, u, under, stem) {
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(u.length * 3), 3));
+  geo.userData = { u, under, stem };
+  return geo;
+}
+function taperTube(points, r0, r1, t0, t1) {
+  const curve = new THREE.CatmullRomCurve3(points), nT = 24, nR = 18;
+  const geo = new THREE.TubeGeometry(curve, nT, 1, nR, false);
+  const p = geo.attributes.position, ctr = new THREE.Vector3(), u = new Float32Array(p.count);
+  for (let i = 0; i <= nT; i++) {
+    const t = i / nT, r = lerp(r0, r1, t);
+    curve.getPointAt(t, ctr);
+    for (let j = 0; j <= nR; j++) {
+      const k = i * (nR + 1) + j;
+      p.setXYZ(k, ctr.x + (p.getX(k) - ctr.x) * r, ctr.y + (p.getY(k) - ctr.y) * r, ctr.z + (p.getZ(k) - ctr.z) * r);
+      u[k] = lerp(t0, t1, t);
+    }
+  }
+  geo.computeVertexNormals();
+  return withColour(geo, u, new Uint8Array(p.count), true);
+}
+function ball(r, t) {
+  const geo = new THREE.SphereGeometry(r, 18, 12), n = geo.attributes.position.count;
+  return withColour(geo, new Float32Array(n).fill(t), new Uint8Array(n), true);
+}
+// A plump leaf, closed all round: along +x (outward), width along z, upper side +y. Rounded rim, soft crease down the
+// middle, edges lifting a little (cupped), rising and then curling down toward the tip.
+function leafGeometry(len, wid, th) {
+  const nU = 28, nP = 24, pos = [], u = [], under = [], idx = [];
+  for (let i = 0; i <= nU; i++) {
+    const t = i / nU, s = Math.sin(Math.PI * Math.pow(t, 0.8));
+    const w = wid * Math.pow(s, 0.7), h = th * Math.pow(s, 0.55);
+    for (let j = 0; j <= nP; j++) {
+      const ph = -Math.PI / 2 + 2 * Math.PI * j / nP, c = Math.cos(ph), sn = Math.sin(ph);
+      let y = h * sn;
+      if (sn > 0) y -= 0.4 * h * Math.exp(-((c / 0.22) ** 2)) * sn * Math.sin(Math.PI * t);   // soft crease
+      y += 0.25 * wid * c * c * s + len * (0.22 * t - 0.27 * t * t);                         // cupped, arched
+      pos.push(t * len, y, w * c);
+      u.push(t); under.push(sn < -0.2 ? 1 : 0);
+    }
+  }
+  for (let i = 0; i < nU; i++) for (let j = 0; j < nP; j++) {
+    const a = i * (nP + 1) + j, b = a + nP + 1;
+    idx.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return withColour(geo, Float32Array.from(u), Uint8Array.from(under), false);
+}
+// The stem's centre line: a gentle S-curve when fresh; withering bends it over, outward (out = +1: toward screen left)
+// and a little forward, more toward the top.
+function stemCurve(H, bend, droop, out) {
+  const pts = [], n = 7, seg = H / (n - 1);
+  let x = 0, y = -0.014, z = 0;
+  for (let i = 0; i < n; i++) {
+    const s = i / (n - 1), ang = droop * 1.25 * Math.pow(s, 1.3);
+    if (i) { x -= out * Math.sin(ang) * seg; y += Math.cos(ang) * seg; z += 0.3 * Math.sin(ang) * seg; }
+    pts.push(new THREE.Vector3(x + bend * Math.sin(Math.PI * s) * (1 - droop), y, z));
+  }
+  return pts;
+}
+function makeSprout(i = 0, spread = 0) {
+  const g = new THREE.Group();
+  const q = k => 0.5 + 0.5 * Math.sin(i * 12.9898 + k * 78.233);   // stable per-sprout leaf details
+  const P = { Hfull: 0.085, bend: 0, r0: 0.0105, r1: 0.0072, out: spread === 0 ? 1 : Math.sign(spread) };
+  const stem = new THREE.Mesh(taperTube(stemCurve(P.Hfull, 0, 0, P.out), P.r0, P.r1, 0, 1), SPROUT_MAT);
   g.add(stem);
+  const top = new THREE.Group();   // at the stem's tip, following its direction; the leaf pair opens left and right
+  g.add(top);
+  const yaw = new THREE.Quaternion();
+  const geos = [];
+  const cap = new THREE.Mesh(ball(P.r1 * 0.98, 1), SPROUT_MAT); top.add(cap); geos.push(cap.geometry);
+  const leaves = [], big = 0.084 + 0.012 * q(3), small = big * (0.72 + 0.16 * q(4));
+  for (const [ly, len, rise] of [[0, big, 0.32 + 0.16 * q(5)], [Math.PI + (q(6) - 0.5) * 0.5, small, 0.26 + 0.18 * q(7)]]) {
+    const pivot = new THREE.Group();
+    pivot.rotation.order = "YZX";
+    // roll each leaf about its own length so its upper face turns toward the viewer (as in the reference)
+    pivot.rotation.set(Math.sign(Math.cos(ly)) * (0.85 + 0.25 * q(8)), ly, rise);
+    pivot.userData.rise = rise;
+    const m = new THREE.Mesh(leafGeometry(len, len * 0.33, len * 0.055), SPROUT_MAT);
+    m.position.x = P.r1 * 0.2;
+    pivot.add(m); geos.push(m.geometry);
+    top.add(pivot); leaves.push(pivot);
+  }
+  g.userData = { P, stem, top, yaw, leaves, geos, k: -1, d: -1, len: -1, growth: 0, final: 1, sv: 1 };
   g.visible = false;
   return g;
+}
+const _tan = new THREE.Vector3(), _Y = new THREE.Vector3(0, 1, 0);
+const _sq = new THREE.Quaternion(), _sm = new THREE.Matrix4(), _sv = new THREE.Vector3();
+// A new day: a new random look, and back to a seedling. The full-grown stem length is solved so that the sprout's
+// highest point, measured from the head's centre (its base sits just under the surface, at 0.965 R), lands exactly on
+// its share of the limit.
+function seedSprout(g, rnd = Math.random) {
+  const U = g.userData, P = U.P;
+  U.final = 0.6 + 0.4 * rnd();   // how tall it ends up: share of the limit
+  U.sv = 0.9 + 0.2 * rnd();      // leaf size and stem thickness
+  U.yaw.setFromAxisAngle(_Y, (rnd() - 0.5) * 0.9);
+  P.bend = (rnd() - 0.5) * 0.018;
+  U.growth = 0; U.d = U.len = U.k = -1;
+  // leaf and cap points in the top's frame, leaves in their fresh pose
+  const pts = [new THREE.Vector3(0, P.r1, 0)];
+  for (const lf of U.leaves) {
+    lf.rotation.z = lf.userData.rise; lf.scale.setScalar(1); lf.updateMatrix();
+    const m = lf.children[0]; m.updateMatrix();
+    _sm.multiplyMatrices(lf.matrix, m.matrix);
+    const p = m.geometry.attributes.position;
+    for (let j = 0; j < p.count; j += 3) pts.push(new THREE.Vector3().fromBufferAttribute(p, j).applyMatrix4(_sm));
+  }
+  // (1.5 % short: the live head is a touch bigger than at rest, and the sprouts sway)
+  const s = SPROUT_SCALE * U.sv, rb = 0.965 * R_REST, limit = 0.985 * R_REST * (1 + SPROUT_REACH * U.final);
+  const reach = H => {
+    const c = stemCurve(H, P.bend, 0, P.out), end = c[c.length - 1];
+    _sq.setFromUnitVectors(_Y, _tan.subVectors(end, c[c.length - 2]).normalize()).multiply(U.yaw);
+    let m = 0;
+    for (const p of pts) {
+      _sv.copy(p).applyQuaternion(_sq).add(end).multiplyScalar(s);
+      m = Math.max(m, Math.hypot(_sv.x, rb + _sv.y, _sv.z));
+    }
+    return m;
+  };
+  let lo = 0.02, hi = 0.4;
+  for (let n = 0; n < 24; n++) { const mid = (lo + hi) / 2; if (reach(mid) > limit) hi = mid; else lo = mid; }
+  P.Hfull = lo;
+}
+// grown: 0 seedling .. 1 full (stem lengthens from 35 %); droop: the stem bends over and the leaves hang and shrivel;
+// k: winter colours. Rebuilt only when they change.
+function updateSprout(g, droop, k, grown = 1) {
+  const U = g.userData, P = U.P, H = P.Hfull * lerp(0.35, 1, grown);
+  if (Math.abs(droop - U.d) > 0.01 || Math.abs(H - U.len) > 0.0008) {
+    U.d = droop; U.len = H;
+    const pts = stemCurve(H, P.bend, droop, P.out);
+    U.stem.geometry.dispose();
+    U.stem.geometry = taperTube(pts, P.r0, P.r1, 0, 1);
+    U.k = -1;   // recolour the new stem
+    const end = pts[pts.length - 1];
+    U.top.position.copy(end);
+    U.top.quaternion.setFromUnitVectors(_Y, _tan.subVectors(end, pts[pts.length - 2]).normalize()).multiply(U.yaw);
+    for (const lf of U.leaves) { lf.rotation.z = lf.userData.rise - 0.95 * droop; lf.scale.setScalar(1 - 0.15 * droop); }
+  }
+  if (Math.abs(k - U.k) > 0.01) {
+    U.k = k;
+    tintSprout(U.stem.geometry, k);
+    for (const geo of U.geos) tintSprout(geo, k);
+  }
 }
 // A sweat drop: round at the bottom, pointed at the top (unit height).
 function makeSweat() {
@@ -319,6 +499,10 @@ function shadowTexture() {
 }
 
 export class JelloBlob {
+  // The person's colours: { calm, slump, recline, head, lean, tense, murky } as 0xRRGGBB (src/palette.js derive()).
+  // Shared by every blob on the page and swapped in place, so a running blob follows at once.
+  static setPalette(hexes) { for (const k in C) if (hexes[k] != null) C[k].setHex(hexes[k]); }
+
   // maxPixels caps the drawing buffer: raymarching cost scales with pixel count (measured on Intel UHD 630:
   // ~10–14 ms at 0.3 MP, 20+ ms at 0.7 MP), and the anti-aliased edge hides the slight upscale.
   constructor(container, { pixelRatio = Math.min(devicePixelRatio, 1.5), maxPixels = 300_000 } = {}) {
@@ -354,8 +538,10 @@ export class JelloBlob {
     };
     this.bodyShadow = shadow();
     this.dropShadows = DROPS.map(shadow);
-    // Rewards for a long-held posture (setMood): sprouts on top for good posture, a sweat drop for poor posture.
-    this.sprouts = [0, 1, 2].map(() => { const g = makeSprout(); scene.add(g); return g; });
+    // Desk time: leaf sprouts on top (see SPROUTS). Reward for a long-held poor posture (setMood): a sweat drop.
+    this.sprouts = SPROUTS.map(([spread], i) => { const g = makeSprout(i, spread); seedSprout(g); scene.add(g); return g; });
+    this.deskSec = 0;   // seconds someone has been in view since the visual started (as the metaballs' desk time)
+    this._sp = { side: new THREE.Vector3() };
     this.sweat = makeSweat(); scene.add(this.sweat);
 
     const v4 = n => Array.from({ length: n }, () => new THREE.Vector4());
@@ -389,7 +575,7 @@ export class JelloBlob {
     // Higher up the spine = softer = more follow-through.
     this.nodes = Array.from({ length: NS }, (_, i) => new Jiggle3(lerp(220, 70, i / SEGS), 0.32));
     this.radii = Array.from({ length: NS }, () => new Jiggle(R_REST, 90, 0.3));
-    this.drops = DROPS.map(() => ({ det: new Jiggle(0, 40, 0.42), phase: 0, pos: new THREE.Vector3(), prev: new THREE.Vector3(), vel: new THREE.Vector3(), init: false }));
+    this.drops = DROPS.map(() => ({ det: new Jiggle(0, 40, 0.42), bunch: new Spring(0, 1.2), phase: 0, pos: new THREE.Vector3(), prev: new THREE.Vector3(), vel: new THREE.Vector3(), init: false }));
     this.time = 0;
     this._t = { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), e: new THREE.Vector3(), f: new THREE.Vector3(), Y: new THREE.Vector3(0, 1, 0), col: new THREE.Color(), mix: new THREE.Color() };
     this.values = {};
@@ -427,10 +613,35 @@ export class JelloBlob {
   }
 
   // Rewards for how long a posture has lasted, each 0..1 (eased in and out over a few seconds).
+  // Previews and stills: jump the desk time to this many minutes.
+  // The sprouts grow as if all that time was spent at the health set by setTarget.
+  setDeskTime(min) {
+    this.deskSec = Math.max(0, min) * 60;
+    const rate = sproutRate(this.s.health.target) / SPROUT_GROW_SEC;
+    this.sprouts.forEach((g, i) => { g.userData.growth = clamp(rate * (this.deskSec - SPROUT_MIN * 60 * (i + 1)), 0, 1); });
+  }
+  // Simulator (main.js): extra desk time on top of real time (only while someone is in view), a new day, and where it stands.
+  advanceDesk(sec) { if (sec > 0 && this.s.presence.target > 0.5) this.#addDesk(sec); }
+  nextDay() { this.deskSec = 0; this.day = (this.day || 1) + 1; this.sprouts.forEach(g => seedSprout(g)); }
+  deskInfo() {
+    const born = this.sprouts.filter((_, i) => this.deskSec / 60 >= SPROUT_MIN * (i + 1)), n = born.length;
+    const grown = n ? Math.round(100 * born.reduce((a, g) => a + g.userData.growth, 0) / n) : 0;
+    return { todaySec: this.deskSec, when: `Day ${this.day || 1}`, detail: `${n} sprout${n === 1 ? "" : "s"}${n ? ` · grown ${grown}%` : ""}` };
+  }
+  // Desk time passes; the sprouts already up grow by the current health (slow).
+  #addDesk(sec) {
+    const from = this.deskSec, to = (this.deskSec += sec), rate = sproutRate(this.s.health.x) / SPROUT_GROW_SEC;
+    if (rate > 0) this.sprouts.forEach((g, i) => {
+      const t = to - Math.max(from, SPROUT_MIN * 60 * (i + 1));
+      if (t > 0) g.userData.growth = Math.min(1, g.userData.growth + rate * t);
+    });
+  }
+
   setMood(joy, distress) { this.s.joy.target = clamp(joy, 0, 1); this.s.distress.target = clamp(distress, 0, 1); }
 
   // Advance physics only (no render). Fixed sub-steps keep the under-damped springs stable.
   step(dt, time) {
+    if (this.s.presence.target > 0.5) this.#addDesk(Math.min(dt, 1));   // desk time runs while someone is in view
     dt = Math.min(dt, 1 / 20);
     const n = Math.max(1, Math.ceil(dt / (1 / 120))), h = dt / n;
     for (let i = 0; i < n; i++) {
@@ -500,8 +711,13 @@ export class JelloBlob {
     const tensionSide = side => clamp(Math.max(v.protraction, side > 0 ? v.elevR : v.elevL) + 0.3 * smooth(0.5, 1, wilt), 0, 1);
     let dropVol = 0;
     for (let i = 0; i < ND; i++) {
-      const [side, , , th, r] = DROPS[i], d = this.drops[i];
+      const [side, th, r] = DROPS[i], d = this.drops[i];
+      const elevSide = side > 0 ? v.elevR : v.elevL;
+      // share of rolled forward vs raised: 1 = all rolled forward (bunch), 0 = all raised (scatter); drifts slowly
+      d.bunch.target = v.protraction / (v.protraction + elevSide + 1e-3);
+      if (h) d.bunch.step(h);
       d.det.target = smooth(th, th + 0.06, tensionSide(side));
+      d.det.k = lerp(45, 10, clamp(d.bunch.x, 0, 1)); d.det.c = 2 * 0.42 * Math.sqrt(d.det.k);
       if (h) d.det.step(h);
       dropVol += clamp(d.det.x, 0, 1) * (4 / 3) * Math.PI * r ** 3;
     }
@@ -549,21 +765,31 @@ export class JelloBlob {
 
     // ---- droplets: positions, gentle orbit, velocity-stretched tails ----
     const tension = Math.max(tensionSide(1), tensionSide(-1));
+    const crown = N[SEGS].x, ra = rad[SEGS];
+    const up = this._t.d.copy(Y).lerp(topDir, 0.5).normalize();
+    const bunchC = this._t.e.copy(crown).addScaledVector(up, ra * 0.95 + 0.44);
+    bunchC.z += 0.16;
+    const spin = time * 0.12;   // the bunch turns slowly
     for (let i = 0; i < ND; i++) {
-      const [side, az, up, , r, dist] = DROPS[i], d = this.drops[i];
-      const det = Math.max(0, d.det.x), elev = side > 0 ? v.elevR : v.elevL;
-      if (h) d.phase += h * side * (0.1 + 0.05 * (i % 3)) * smooth(0.3, 1, det) * (0.5 + tension);
-      dir.set(side * Math.cos(az), up + 0.8 * elev, Math.sin(az) + 0.6 * v.protraction).normalize().applyAxisAngle(Y, d.phase);
-      // Droplets rise off the top rather than flying out sideways: a tall screen has room above the blob but little
-      // beside it, and anything wide makes the external screen's framing pull back (display.js). They keep a narrow
-      // orbit and lean toward their shoulder's side, so which side is tense still reads.
-      dir.x *= 0.35;
-      dir.y = 0.9 + Math.abs(dir.y);
-      dir.normalize();
-      const ra = rad[SEGS];
+      const [, , r, sc, bo] = DROPS[i], d = this.drops[i];
+      const det = Math.max(0, d.det.x), b = clamp(d.bunch.x, 0, 1);
+      // scatter: over the head at its own uneven spot; tucked just under the surface when not out
+      const x = sc[0], cap = Math.sqrt(Math.max(0.12, 1 - x * x));
+      const sOut = tmp.copy(crown).addScaledVector(up, ra * cap * 0.95 + sc[1]);
+      sOut.x += x * ra; sOut.z += sc[2] * ra;
+      sOut.y += 0.02 * Math.sin(time * (0.9 + 0.23 * i) + i * 1.7);   // a slow, small bob
+      const sIn = dir.copy(crown).addScaledVector(up, ra * cap * 0.6);
+      sIn.x += x * ra * 0.75; sIn.z += sc[2] * ra * 0.6;
+      const scatter = sIn.lerp(sOut, det);
+      // bunch: packed around one point above the head, slightly forward
+      const c = Math.cos(spin), sn = Math.sin(spin), rb = 0.095;
+      const bx = (bo[0] * c + bo[2] * sn) * rb, bz = (-bo[0] * sn + bo[2] * c) * rb, by = bo[1] * rb;
+      const bOut = this._t.f.set(bunchC.x + bx, bunchC.y + by, bunchC.z + bz);
+      const bIn = this._sp.bin ??= new THREE.Vector3();
+      bIn.copy(crown).addScaledVector(up, ra * 0.62); bIn.z += 0.08; bIn.x += bx * 0.4;
+      bIn.lerp(bOut, det);
       d.prev.copy(d.pos);
-      d.pos.copy(N[SEGS].x).addScaledVector(dir, ra * 0.45 + det * (ra * 0.6 + 0.75 * dist));
-      d.pos.y += (0.03 + 0.01 * (i % 3)) * det * Math.sin(time * (1.3 + 0.37 * i) + i * 1.7);
+      d.pos.copy(scatter).lerp(bIn, b);
       d.pos.y = Math.max(d.pos.y, r * 0.9);
       d.pos.clamp(BOX_MIN, BOX_MAX);
       if (h && d.init) { tmp.subVectors(d.pos, d.prev).divideScalar(h); d.vel.lerp(tmp, 1 - Math.exp(-h * 10)); }
@@ -657,18 +883,23 @@ export class JelloBlob {
     }
     u.uMouthR.value = 0.009 * S;
 
-    // ---- rewards: sprouts on the crown (joy), a sweat drop running down the side of the face (distress) ----
+    // ---- desk time: sprouts on the crown; reward: a sweat drop running down the side of the face (distress) ----
     if (h) {
-      const crown = this._t.f.copy(N[SEGS].x);
+      const crown = this._t.f.copy(N[SEGS].x), deskMin = this.deskSec / 60;
+      const side = this._sp.side.crossVectors(topDir, F).normalize();
       for (let i = 0; i < this.sprouts.length; i++) {
-        const g = this.sprouts[i], grow = smooth([0, 0.45, 0.75][i], [0.15, 0.6, 0.9][i], joy) * [1, 0.8, 0.7][i];
-        g.visible = grow > 0.01;
+        const [spread, back] = SPROUTS[i], born = SPROUT_MIN * (i + 1);
+        const g = this.sprouts[i], U = g.userData, pop = smooth(born, born + 3, deskMin);   // pops up over 3 min
+        g.visible = pop > 0.01;
         if (!g.visible) continue;
-        const a = [0, -0.55, 0.6][i] + 0.12 * Math.sin(time * 1.9 + i * 2);   // spread over the crown, swaying
-        const d = dir.copy(topDir).applyAxisAngle(F, a).normalize();
-        toWorld(tmp.copy(crown).addScaledVector(d, rad[SEGS] * 0.9), g.position);
+        const a = spread + 0.06 * Math.sin(time * 1.1 + i * 2);   // spread over the crown, swaying gently
+        const d = dir.copy(topDir).applyAxisAngle(F, a).applyAxisAngle(side, back).normalize();
+        toWorld(tmp.copy(crown).addScaledVector(d, rad[SEGS] * 0.965), g.position);   // just under the surface: most of the stem shows
         g.quaternion.setFromUnitVectors(Y, d);
-        g.scale.setScalar(1.7 * grow * faceRad / 0.55);   // big enough to read in the small floating window
+        // seedling: smaller leaves on a short stem; full grown: the size the limit was solved for
+        g.scale.setScalar(SPROUT_SCALE * U.sv * lerp(0.72, 1, U.growth) * pop);
+        // low health withers it: the stem bends over, the leaves hang, winter colours from the tips
+        updateSprout(g, smooth(0, 1, wilt) * (0.85 + 0.15 * Math.sin(i * 2.3)), smooth(0, 0.8, wilt), U.growth);
       }
       const sw = this.sweat;
       sw.visible = distress > 0.02;
@@ -695,7 +926,7 @@ export class JelloBlob {
       m.material.opacity = 0.35 * smooth(0.5, 1, det) * Math.exp(-p.y * 1.2);
     }
 
-    Object.assign(this.values, { wilt, tension, R, L, joy, distress });
+    Object.assign(this.values, { wilt, tension, R, L, joy, distress, deskMin: this.deskSec / 60 });
   }
 
   dispose() {

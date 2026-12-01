@@ -5,7 +5,7 @@
 // dragged anywhere by its title bar; this tab must stay open (it runs the camera and the pose model).
 //
 //   Active   the blob mirrors posture; the score shows under it; rewards:
-//              score above 90 for 5 min -> joy (bigger smile, hops, leaf sprouts; more of each up to 15 min)
+//              score above 90 for 5 min -> joy (bigger smile, hops; more of each up to 15 min)
 //              score below 75 for 5 min -> distress (frown, shiver, sweat; more up to 15 min)
 //            The score is a 10 s average of the live posture score; a dip of up to 20 s, or up to 60 s out of view,
 //            doesn't break a run.

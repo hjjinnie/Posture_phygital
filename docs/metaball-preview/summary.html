@@ -1,0 +1,95 @@
+<!doctype html>
+<!-- Stills of the current liquid and particle metaballs (src/ema.js) for the "Visualization Summary" Google Doc:
+     the same states as docs/blob-preview/summary.html. Every input stays neutral except the ones each shot names;
+     desk time 0 (only the base core) unless the shot says otherwise. Preview only. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Metaball stills</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
+} }
+</script>
+<style>
+  html, body { margin: 0; background: #0b0e11; }
+  #out { display: block; }
+  .stage { position: fixed; left: 0; top: 0; width: 600px; height: 600px; visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="out"></canvas>
+<div class="stage" id="s-ema-liquid"></div><div class="stage" id="s-ema-grain"></div>
+<script type="module">
+import { VISUALS } from "../../src/visuals.js";
+
+const BASE = { trunk: 0, lateral: 0, head: 0, headRoll: 0, shoulderTilt: 0, protraction: 0, elevL: 0, elevR: 0, wellbeing: 0.9, confidence: 1 };
+const all = (sev, health) => ({ trunk: sev, head: sev, lateral: sev, protraction: sev, wellbeing: health });
+const BAD = 0.7;   // score 30
+const SHOTS = [
+  ["overall_good", "All scores 95", all(0.05, 0.95)],
+  ["overall_mid", "All scores 75", all(0.25, 0.75)],
+  ["overall_bad", "All scores 35", all(0.65, 0.35)],
+  ["good", "Good (100)", {}],
+  ["trunk_bad", "Trunk slump 30", { trunk: BAD }],
+  ["head_bad", "Forward head 30", { head: BAD }],
+  ["esh_bad", "Ear–shoulder–hip 30", { trunk: 0.585, head: 0.585 }],
+  ["side_bad", "Side balance 30 (right)", { lateral: BAD }],
+  ["sh_roll_bad", "Shoulders rolled fwd 30", { protraction: BAD }],
+  ["sh_raise_bad", "Shoulders raised 30", { elevL: BAD, elevR: BAD }],
+  ["health_low", "Health 30", { wellbeing: 0.3 }],
+  ["away", "Nobody in view", { confidence: 0 }],
+  ["desk_3h", "3 h at the desk", {}, 3 * 3600 + 60],
+];
+const P = 600, CROP = 190;
+window.SHOTS = {};
+for (const name of ["ema-liquid", "ema-grain"]) {
+  const Visual = await VISUALS[name].load();
+  const v = new Visual(document.getElementById(`s-${name}`), { maxPixels: Infinity });
+  v.resize();
+  const E = v.ema, S = E.S;
+  for (const [key, , state, deskSec = 0] of SHOTS) {
+    v.setTarget({ ...BASE, ...state, confidence: 1 });   // in view while the desk time runs
+    Object.assign(S, { clock: 5 * 3600, bank: 1, bankShown: 1, balls: [], todayCount: 0, presentToday: 0, nextBallIn: 20 * 60 });   // Monday 09:00
+    E.advance(deskSec);
+    v.setTarget({ ...BASE, ...state });
+    v.time = 12;
+    for (let k = 0; k < 6; k++) E.realTick(3);   // new metaballs grow in
+    v.settle();
+    // one crop for every shot: the middle 380 px of the 600 px frame (holds the widest shot, all scores 35)
+    const c = document.createElement("canvas"); c.width = c.height = P;
+    c.getContext("2d").drawImage(v.glCanvas, 300 - CROP, 300 - CROP, 2 * CROP, 2 * CROP, 0, 0, P, P);
+    window.SHOTS[`${name}:${key}`] = c.toDataURL("image/png");
+  }
+  // Shoulders, bad: rolled forward (left) and raised (right) side by side, each the middle half of its still (same scale)
+  const both = document.createElement("canvas"); both.width = both.height = P;
+  const bg = both.getContext("2d");
+  for (const [k, key] of ["sh_roll_bad", "sh_raise_bad"].entries()) {
+    const im = new Image(); im.src = window.SHOTS[`${name}:${key}`]; await im.decode();
+    bg.drawImage(im, P / 4, 0, P / 2, P, k * P / 2, 0, P / 2, P);
+  }
+  bg.fillStyle = "#2a3038"; bg.fillRect(P / 2 - 1, 0, 2, P);
+  window.SHOTS[`${name}:sh_both`] = both.toDataURL("image/png");
+}
+SHOTS.push(["sh_both", "Shoulders: rolled | raised", {}]);
+
+// contact sheet for checking: liquid row, particle row per shot
+const T = 150, G = 8, L = 18, COLS = SHOTS.length;
+const out = document.getElementById("out");
+out.width = G + COLS * (T + G); out.height = G + 2 * (T + G) + L;
+const g = out.getContext("2d");
+g.fillStyle = "#0b0e11"; g.fillRect(0, 0, out.width, out.height);
+g.font = "600 10px -apple-system, system-ui, sans-serif"; g.fillStyle = "#e8eef5";
+for (const [i, [key, label]] of SHOTS.entries()) {
+  const x = G + i * (T + G);
+  g.fillText(label, x, 13);
+  for (const [r, name] of ["ema-liquid", "ema-grain"].entries()) {
+    const im = new Image(); im.src = window.SHOTS[`${name}:${key}`]; await im.decode();
+    g.drawImage(im, x, L + r * (T + G), T, T);
+  }
+}
+document.title = "done";
+</script>
+</body>
+</html>

@@ -1,20 +1,24 @@
 // The posture visuals the app can show. Each one takes a container and implements:
 //   setTarget(state)  step(dt, time)  render()  renderLcd(renderer)  dispose()
 // and exposes `lcdCamera` (the external screen's view). Modules load on first use, so only the chosen one costs anything.
+// colours: which of the person's colours it shows (the Colours row; src/palette.js), through its class's setPalette:
+// "blob" the jello blob's three picks and good posture, "meta" the metaball's own three, false none.
 import * as THREE from "three";
 
 // EMA visuals (src/ema.js) are by Jihoon Park, from jihoonpark-mde/ema-visualization.
 const ema = surface => () => import("./ema.js").then(m => class extends m.EmaVisual {
   constructor(container, opts) { super(container, { ...opts, surface }); }
 });
-export const VISUALS = {
-  "ema-liquid": { label: "EMA: liquid metaball", load: ema("liquid") },
-  "ema-contour": { label: "EMA: contour metaball", load: ema("contour") },
-  "ema-dandelion": { label: "EMA: dandelion", load: ema("dandelion") },
-  "ema-branching": { label: "EMA: branching dandelion", load: ema("branching") },
-  blob: { label: "Jello blob", load: () => import("./blob.js").then(m => m.JelloBlob) },
+export const VISUALS = {   // in the Visual dropdown's order
+  blob: { label: "EMA: Jello Blob", load: () => import("./blob.js").then(m => m.JelloBlob), colours: "blob" },
+  "ema-liquid": { label: "EMA: Liquid Metaball", load: ema("liquid"), colours: "meta" },
+  "ema-grain": { label: "EMA: Particle Metaball", load: ema("grain"), colours: "meta" },
+  "ema-dandelion": { label: "EMA: Dandelion", load: ema("dandelion"), colours: false },   // keeps its own colours
 };
-export const DEFAULT_VISUAL = "ema-liquid";
+// Shown on every load (the choice isn't remembered); a ?visual= link can still pick another.
+export const DEFAULT_VISUAL = "blob";
+// Visuals that were removed, and what to show instead (a ?visual= link, or an older app talking to the Pi). Anything else unknown falls back to DEFAULT_VISUAL.
+export const RETIRED_VISUALS = { "ema-branching": "ema-dandelion" };
 
 const BLACK = new THREE.Color(0x000000);
 

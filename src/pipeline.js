@@ -106,7 +106,9 @@ export class PosturePipeline {
     if (raw && raw.conf >= c.minConfidence) {
       // Live posture (filtered only): what the artifact shows, so it responds at once.
       this.live = pick(scorePosture(this.filter.apply(raw, t), this.baseline));
-      if (this.liveT !== null) this.liveHealth += (1 - Math.exp(-(t - this.liveT) / c.liveHealthSeconds)) * (this.live.score - this.liveHealth);
+      // Only the gap since the last frame counts (at most 0.5 s): after time out of view, health carries on from where it
+      // froze instead of jumping to the new score.
+      if (this.liveT !== null) this.liveHealth += (1 - Math.exp(-Math.min(t - this.liveT, 0.5) / c.liveHealthSeconds)) * (this.live.score - this.liveHealth);
       this.liveT = t;
       if (!why) v = this.inst = this.live;
     }
