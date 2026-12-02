@@ -3,7 +3,9 @@
 
 GET  serves files and tells the browser to recheck them on every load, so edits always show up on reload
      (plain `python3 -m http.server` lets Chrome keep running stale modules).
-GET  /data/<participant>/  the participant's files as JSON [{name, bytes, updated}], as the hosted API.
+GET  /data/  participants as JSON [{participant, files, updated}], and
+GET  /data/<participant>/  the participant's files as JSON [{name, bytes, updated}], as the hosted API (the dashboard
+     reads these with ?data=local).
 POST /assign?study=2[&test=1]  the next Study 2 participant number (P01, P02... or test1, test2...), counted in
      data/_counters.json, as the hosted /api/assign.
 POST /data/<participant>/<file>?mode=append|write|replace  stores study data under data/<participant>/.
@@ -40,6 +42,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
             return
+        if urlparse(self.path).path == "/data/":   # participants, as the hosted API's GET /api/data/
+            out = []
+            for pid in sorted(os.listdir(DATA)) if os.path.isdir(DATA) else []:
+                folder = os.path.join(DATA, pid)
+                names = [n for n in os.listdir(folder) if PATH.match(f"/data/{pid}/{n}")] if os.path.isdir(folder) and DIR.match(f"/data/{pid}/") else []
+                if names:
+                    out.append({"participant": pid, "files": len(names), "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                time.gmtime(max(os.path.getmtime(os.path.join(folder, n)) for n in names)))})
+            return self.send_json(out)
         m = DIR.match(urlparse(self.path).path)
         if m:   # a participant's files
             folder = os.path.join(DATA, m.group(1))

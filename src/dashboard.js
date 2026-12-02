@@ -4,8 +4,12 @@ import { normalizeKey, KEY_STORE, takeKeyFromLink, copyShareLink, parseLog, summ
 // participant's calibrated posture), from each session's summary.json and scored CSV.
 // Companion sessions (chrome.html) are listed separately, from each one's .summary.json (or, for a recording without one,
 // summarized here from the recording).
+// Study 2 (participants s2-P01, s2-P02...; the team's test runs s2-test1...) has its own view: active vs passive groups,
+// a participant table, each participant over time and CSV exports. Study 1's views never include s2- participants.
+// ?data=local (on this Mac) reads serve.py's data/ folder instead of the hosted study data; the dashboard only reads.
 const q = new URLSearchParams(location.search);
 const LOCAL = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(location.hostname);
+const LOCAL_DATA = LOCAL && q.get("data") === "local";
 const API = q.has("api") ? q.get("api") : LOCAL ? "https://posture-buddy.pages.dev" : "";
 takeKeyFromLink();   // opened from a shared link: save the key, clear it from the address bar
 const $ = id => document.getElementById(id);
@@ -20,7 +24,7 @@ try { key = localStorage.getItem(KEY_STORE) || ""; } catch {}
 $("key").value = key;
 
 async function api(path, as = "json") {
-  const r = await fetch(`${API}/api/data/${path}`, { headers: { "X-Study-Key": normalizeKey(key) }, cache: "no-store" });
+  const r = await fetch(LOCAL_DATA ? `data/${path}` : `${API}/api/data/${path}`, { headers: { "X-Study-Key": normalizeKey(key) }, cache: "no-store" });
   if (r.status === 401) throw new Error("the study key doesn't match (capitals and extra spaces don't matter; press Show to check what's typed)");
   if (r.status === 503) throw new Error("study storage isn't set up yet");
   if (r.status === 404) return null;
@@ -33,6 +37,11 @@ async function api(path, as = "json") {
 async function loadAll() {
   const list = await api("");
   const people = await Promise.all(list.map(async ({ participant }) => {
+    if (participant.startsWith("s2-")) {   // Study 2: companion sessions and study2.json only
+      const files = await api(`${participant}/`) ?? [];
+      const s2 = files.some(f => f.name === "study2.json") ? await api(`${participant}/study2.json`).catch(() => null) : null;
+      return { pid: participant, study2: s2 || {}, companion: await companionSessions(participant, files) };
+    }
     const [info, summary, files] = await Promise.all([api(`${participant}/participant.json`), api(`${participant}/summary.json`), api(`${participant}/`)]);
     const sessions = {};
     for (const [n, s] of Object.entries(summary?.sessions ?? {})) {
@@ -420,13 +429,349 @@ function renderSessionCards(p) {
   $("sessionCards").innerHTML = card("passive") + card("active");
 }
 
+// ---- Study 2: active vs passive groups, participant table, each participant over time, CSV exports ----
+// Participants are s2-P01, s2-P02...; everything else under s2- (s2-test1...) is the research team's test data, shown
+// only under Test data. Every value comes from the sessions' .summary.json and the participant's study2.json.
+const S2_PARTICIPANT = /^s2-P\d+$/;
+const GOAL_S = 2 * 3600;
+const MIN_RATE_S = 15 * 60;   // breaks per hour only once a participant has this much use, so a few minutes can't skew it
+const s2 = { all: [], set: "participants", sel: null };
+const numberOf = pid => pid.replace(/^s2-/, "");
+const groupOfNumber = n => (parseInt(n.replace(/\D/g, ""), 10) || 0) % 2 ? "active" : "passive";
+const median = a => { if (!a.length) return null; const v = [...a].sort((x, y) => x - y), m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+const meanOf = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+const day = iso => iso ? new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" }) : "–";
+const when = iso => iso ? new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "–";
+const hours = sec => sec >= 3600 ? `${(sec / 3600).toFixed(1)} h` : `${Math.round(sec / 60)} min`;
+const groupDot = g => `<i class="dot" style="background:${COLOR[g] || "var(--text-muted)"}"></i>${esc(g)}`;
+
+// One participant's totals over all their sessions.
+function s2Person(p) {
+  const test = !S2_PARTICIPANT.test(p.pid);
+  // A session recorded as a test never counts toward a participant's results.
+  const sessions = p.companion.filter(s => test || !s.test).sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)));
+  const number = numberOf(p.pid);
+  const modes = [...new Set(sessions.map(s => s.mode).filter(Boolean))];
+  const group = modes.length === 1 ? modes[0] : modes.length > 1 ? "mixed" : groupOfNumber(number);
+  const total = f => sessions.reduce((a, s) => a + (f(s) || 0), 0);
+  const use = total(s => s.useSeconds);
+  // Score and shares pooled over scored seconds (older summaries without scoredSeconds: weighted by time in view).
+  const w = s => s.scoredSeconds ?? s.useSeconds ?? 0;
+  const pooled = k => { const xs = sessions.filter(s => s[k] != null && w(s) > 0), W = xs.reduce((a, s) => a + w(s), 0); return W ? xs.reduce((a, s) => a + s[k] * w(s), 0) / W : null; };
+  const detected = sessions.filter(s => s.breaks?.detected);
+  const list = detected.flatMap(s => s.breaks.list || []);
+  const confirmed = total(s => s.breaks?.detected ? s.breaks.confirmed : 0);
+  const prompted = list.filter(b => b.prompted);
+  const sumKeys = f => sessions.reduce((a, s) => { for (const [k, v] of Object.entries(f(s) || {})) a[k] = (a[k] || 0) + (v || 0); return a; }, {});
+  return {
+    pid: p.pid, number, test, group, sessions, extraTests: p.companion.length - sessions.length, study2: p.study2 || {},
+    use, seconds: total(s => s.seconds), meanScore: pooled("meanScore"), poorShare: pooled("poorShare"), goodShare: pooled("goodShare"),
+    confirmed, unconfirmed: total(s => s.breaks?.unconfirmed), reminders: total(s => s.breaks?.reminders),
+    breaksPerHour: use >= MIN_RATE_S ? confirmed / (use / 3600) : null,
+    promptedShare: confirmed ? prompted.length / confirmed : null,
+    medianFromReminder: median(prompted.map(b => b.sinceReminder).filter(v => v != null)),
+    bySignal: sumKeys(s => s.breaks?.bySignal), afterReminder: sumKeys(s => s.breaks?.promptedAfterReminder),
+    pausedBy: sumKeys(s => s.pausedSeconds), lastAt: sessions.at(-1)?.updatedAt,
+  };
+}
+const s2Rows = () => s2.all.filter(p => s2.set === "test" ? p.test : !p.test)
+  .sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }));
+
+function renderStudy2() {
+  const rows = s2Rows();
+  const excluded = s2.all.filter(p => !p.test).reduce((n, p) => n + p.extraTests, 0);
+  $("s2SetNote").innerHTML = s2.set === "test"
+    ? `Test data: the research team's runs (s2-test1, s2-test2…). <b>Never part of the results.</b>`
+    : `Participants s2-P01, s2-P02… only; the team's test runs are under Test data and never counted here.` +
+      (excluded ? ` ${excluded} session${excluded > 1 ? "s" : ""} marked as a test in a participant's files left out.` : "");
+  renderS2Tiles(rows); renderS2Groups(rows); renderS2Table(rows);
+  const sel = rows.find(p => p.pid === s2.sel);
+  if (sel) showS2Detail(sel, false); else { $("s2Detail").hidden = true; s2.sel = null; }
+}
+
+function renderS2Tiles(rows) {
+  const tile = (label, value, note = "") => `<div class="card tile"><div class="label">${label}</div><div class="value">${value}</div><div class="note">${note}</div></div>`;
+  const n = g => rows.filter(p => p.group === g).length;
+  const use = rows.reduce((a, p) => a + p.use, 0), sessions = rows.reduce((a, p) => a + p.sessions.length, 0);
+  const reached = rows.filter(p => p.study2.goalReachedAt || p.use >= GOAL_S).length;
+  $("s2Tiles").innerHTML =
+    tile(s2.set === "test" ? "Test numbers" : "Participants", rows.length, `${n("active")} active · ${n("passive")} passive` + (n("mixed") ? ` · ${n("mixed")} mixed` : "")) +
+    tile("Hours of use", use / 3600 < 10 ? (use / 3600).toFixed(1) : Math.round(use / 3600), `${sessions} session${sessions === 1 ? "" : "s"}` + (rows.length ? ` · mean ${hours(use / rows.length)} each` : "")) +
+    tile("Reached 2 h", reached, `of ${rows.length}`) +
+    tile("Questionnaire opened", rows.filter(p => p.study2.openedAt).length, `pop-up shown to ${rows.filter(p => p.study2.shownAt).length}`);
+}
+
+// Three dot strips (one per measure): a row per group, a dot per participant, the group mean as a bar.
+const S2_MEASURES = [
+  { key: "meanScore", title: "Mean posture score", note: "0–100, higher is better", fmt: v => Math.round(v * 100),
+    domain: vs => [Math.min(0.7, Math.floor(Math.min(...vs) * 10) / 10), 1], ticks: (lo, hi) => range(lo, hi, hi - lo > 0.3 ? 0.1 : 0.05) },
+  { key: "poorShare", title: "Poor posture (< 75)", note: "share of scored time, lower is better", fmt: v => `${Math.round(v * 100)}%`,
+    domain: vs => [0, Math.min(1, Math.max(0.2, Math.ceil(Math.max(...vs) * 10) / 10))], ticks: (lo, hi) => range(lo, hi, hi > 0.5 ? 0.2 : 0.1) },
+  { key: "breaksPerHour", title: "Breaks per hour of use", note: `confirmed breaks; participants with ≥ ${MIN_RATE_S / 60} min of use`, fmt: v => v.toFixed(1),
+    domain: vs => [0, Math.max(2, Math.ceil(Math.max(...vs)))], ticks: (lo, hi) => range(lo, hi, hi > 6 ? 2 : 1) },
+];
+function range(lo, hi, step) { const out = []; for (let v = lo; v <= hi + 1e-9; v += step) out.push(+v.toFixed(6)); return out; }
+
+function renderS2Groups(rows) {
+  const box = $("s2Groups");
+  box.replaceChildren();
+  const mixed = rows.filter(p => p.group === "mixed").length;
+  const cells = S2_MEASURES.map(m => {   // all three in the grid first, so each is measured at its final width
+    const cell = Object.assign(document.createElement("div"), { className: "chart" });
+    cell.innerHTML = `<div class="mtitle">${m.title}</div><div class="mnote">${m.note}</div>`;
+    box.append(cell);
+    return cell;
+  });
+  for (const [mi, m] of S2_MEASURES.entries()) {
+    const cell = cells[mi];
+    const vals = rows.filter(p => p[m.key] != null && p.group !== "mixed");
+    if (!vals.length) { cell.insertAdjacentHTML("beforeend", `<p class="muted">No data yet.</p>`); continue; }
+    const [lo, hi] = m.domain(vals.map(p => p[m.key]));
+    const W = Math.max(260, Math.round(cell.clientWidth) || 480), L = 104, R = 16, T = 10, RH = 52, H = T + 2 * RH + 22;   // drawn at its real width, so text stays 11 px
+    const X = v => L + (v - lo) / (hi - lo) * (W - L - R);
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${m.title}, active vs passive` }, cell);
+    for (const v of m.ticks(lo, hi)) {
+      el("line", { x1: X(v), x2: X(v), y1: T, y2: T + 2 * RH, stroke: "var(--grid)", "stroke-width": 1 }, svg);
+      el("text", { x: X(v), y: H - 4, "text-anchor": "middle" }, svg).textContent = m.fmt(v);
+    }
+    const tip = tooltip(cell);
+    ["active", "passive"].forEach((g, gi) => {
+      const y = T + gi * RH + RH / 2, ps = vals.filter(p => p.group === g), mean = meanOf(ps.map(p => p[m.key]));
+      el("text", { x: 0, y: y - 3, class: "label-strong" }, svg).textContent = g === "active" ? "Active" : "Passive";
+      el("text", { x: 0, y: y + 12 }, svg).textContent = ps.length ? `mean ${m.fmt(mean)} · n ${ps.length}` : "no data";
+      if (mean != null) el("rect", { x: X(mean) - 1.5, y: y - 17, width: 3, height: 34, rx: 1.5, fill: "var(--text-primary)" }, svg);
+      // Dots dodge up and down so equal values stay visible.
+      const placed = [];
+      for (const p of [...ps].sort((a, b) => a[m.key] - b[m.key])) {
+        const x = X(p[m.key]);
+        const dy = [0, -9, 9, -18, 18].find(d => !placed.some(q => q.dy === d && Math.abs(q.x - x) < 11)) ?? 0;
+        placed.push({ x, dy });
+        const dot = el("circle", { cx: x, cy: y + dy, r: 5, fill: COLOR[g], stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+        const hit = el("circle", { cx: x, cy: y + dy, r: 12, fill: "transparent", style: "cursor:pointer" }, svg);
+        hit.addEventListener("mousemove", e => {
+          const r = cell.getBoundingClientRect();
+          tip.show(`<b>${esc(p.number)}</b> · ${g}<br><span class="k">${m.title}</span> ${m.fmt(p[m.key])}<br><span class="k">use</span> ${hours(p.use)} · <span class="k">sessions</span> ${p.sessions.length}`, e.clientX - r.left, e.clientY - r.top);
+          dot.setAttribute("r", 6.5);
+        });
+        hit.addEventListener("mouseleave", () => { tip.hide(); dot.setAttribute("r", 5); });
+        hit.addEventListener("click", () => showS2Detail(p));
+      }
+    });
+  }
+  if (mixed) box.insertAdjacentHTML("beforeend", `<p class="sub" style="grid-column:1/-1; margin:0">${mixed} with sessions in both modes (a ?mode= test override) left out of the groups.</p>`);
+}
+
+function renderS2Table(rows) {
+  if (!rows.length) { $("s2Table").innerHTML = `<tbody><tr><td class="muted" style="text-align:left">${s2.set === "test" ? "No test runs yet." : "No Study 2 participants yet."}</td></tr></tbody>`; return; }
+  $("s2Table").innerHTML = `<thead><tr><th>Number</th><th>Group</th><th title="Camera on and someone in view, toward 2 h">Hours</th><th>Sessions</th><th>Score</th><th>Poor &lt; 75</th>
+    <th>Breaks</th><th>Breaks / h</th><th title="Confirmed breaks after a reminder in their cycle">Prompted</th><th title="Median seconds from the reminder's start to the break's start">Reminder → break</th>
+    <th>Reached 2 h</th><th title="When the questionnaire pop-up was shown: at 2 h, or from 7 December">Questionnaire shown</th><th>Opened</th></tr></thead><tbody>` +
+    rows.map(p => {
+      const s = p.study2, reached = s.goalReachedAt ? day(s.goalReachedAt) : p.use >= GOAL_S ? "yes (date not saved)" : "–";
+      return `<tr data-pid="${esc(p.pid)}" class="${p.pid === s2.sel ? "sel" : ""}"><td>${esc(p.number)}</td><td>${groupDot(p.group)}</td>
+        <td>${(p.use / 3600).toFixed(2)}</td><td>${p.sessions.length}</td><td>${score(p.meanScore)}</td><td>${pct(p.poorShare)}</td>
+        <td>${p.confirmed}</td><td>${p.breaksPerHour == null ? "–" : p.breaksPerHour.toFixed(1)}</td><td>${pct(p.promptedShare)}</td><td>${secs(p.medianFromReminder)}</td>
+        <td>${reached}</td><td>${s.shownAt ? `${day(s.shownAt)} <span class="muted">(${s.reason === "date" ? "7 Dec" : "2 h"})</span>` : "–"}</td><td>${s.openedAt ? day(s.openedAt) : "–"}</td></tr>`;
+    }).join("") + `</tbody>`;
+  $("s2Table").querySelectorAll("tbody tr[data-pid]").forEach(tr => tr.onclick = () => showS2Detail(rows.find(p => p.pid === tr.dataset.pid)));
+}
+
+// A session's reminders and confirmed breaks, in seconds from its start.
+const remindersOf = s => s.reminderList ?? (s.breakEvents || []).filter(e => e.name === "reminder").map(e => ({ t: e.t, n: e.n, how: null }));
+const breaksOf = s => s.breaks?.detected ? s.breaks.list || [] : [];
+const ruleText = r => (r || "?").replaceAll("_", " ");
+
+// One participant: score per minute over all their sessions, end to end, with reminders and breaks along the top.
+function showS2Detail(p, scroll = true) {
+  s2.sel = p.pid;
+  $("s2Table").querySelectorAll("tbody tr").forEach(tr => tr.classList.toggle("sel", tr.dataset.pid === p.pid));
+  $("s2Detail").hidden = false;
+  $("s2DetailTitle").textContent = `${p.number} · ${p.group}${p.test ? " · test" : ""}`;
+  $("s2DetailNote").textContent = `Score per minute (scored time only; gaps: nobody in view, or the reading paused), sessions end to end in the order run; ` +
+    `thin vertical lines separate sessions. Dashed lines: 90 (good) and 75 (poor).`;
+  $("s2DetailLegend").innerHTML = `<span><i style="background:${COLOR[p.group] || "var(--text-secondary)"}"></i>Score per minute</span>` +
+    `<span><i class="ring"></i>Reminder</span><span><i class="tri"></i>Break, prompted</span><span><i class="tri open"></i>Break, unprompted</span>`;
+  const box = $("s2Chart");
+  box.replaceChildren();
+  // Slots: one per session minute, end to end.
+  const slots = [], segs = [];
+  for (const [k, s] of p.sessions.entries()) {
+    const len = Math.max(1, (s.minutes || []).length, Math.ceil((s.seconds || 0) / 60));
+    segs.push({ s, k, start: slots.length, len });
+    for (let i = 0; i < len; i++) slots.push({ k, s, i, v: s.minutes?.[i]?.score ?? null, m: s.minutes?.[i] });
+  }
+  const vals = slots.map(x => x.v).filter(v => v != null);
+  if (!vals.length) { box.innerHTML = `<p class="muted">No posture recorded yet.</p>`; renderS2Kv(p); renderS2Sessions(p); return; }
+  const step = Math.min(...vals) < 0.4 ? 0.2 : 0.1, lo = Math.min(0.5, Math.floor(Math.min(...vals) / step + 1e-9) * step), hi = 1;
+  const total = Math.max(5, slots.length);
+  const W = 1000, H = 320, L = 40, R = 70, T = 30, B = 46;
+  const X = m => L + m / total * (W - L - R), Y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Posture score per minute over all of ${p.number}'s sessions, with reminders and breaks` }, box);
+  for (let v = lo; v <= hi + 1e-9; v += step) {
+    el("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: "var(--grid)", "stroke-width": 1 }, svg);
+    el("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end" }, svg).textContent = Math.round(v * 100);
+  }
+  for (const [v, label] of [[0.9, "good"], [0.75, "poor"]]) {
+    if (v < lo) continue;
+    el("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: "var(--text-muted)", "stroke-width": 1, "stroke-dasharray": "4 4" }, svg);
+    el("text", { x: W - R + 8, y: Y(v) + 4 }, svg).textContent = `${Math.round(v * 100)} ${label}`;
+  }
+  // Time axis: session time so far, end to end.
+  const tick = [5, 10, 15, 30, 60, 120, 240].find(t => total / t <= 10);
+  for (let m = 0; m <= total; m += tick) el("text", { x: X(m), y: H - B + 16, "text-anchor": "middle" }, svg).textContent = m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60}` : `${m / 60} h`;
+  // Sessions: a separator and, where there's room, the session's date beneath the axis.
+  let lastLabel = -Infinity;
+  for (const g of segs) {
+    if (g.k) el("line", { x1: X(g.start), x2: X(g.start), y1: T - 26, y2: H - B, stroke: "var(--line)", "stroke-width": 1 }, svg);
+    const x = X(g.start) + 3, room = X(g.start + g.len) - X(g.start);
+    if (x - lastLabel < 70) continue;
+    const text = room > 90 ? `${g.k + 1} · ${day(g.s.startedAt)}` : room > 18 ? `${g.k + 1}` : "";
+    if (!text) continue;
+    el("text", { x, y: H - 8 }, svg).textContent = text;
+    lastLabel = x;
+  }
+  el("text", { x: L - 8, y: H - 8, "text-anchor": "end" }, svg).textContent = "Session";
+  // Reminders (open circles, upper row) and confirmed breaks (triangles, lower row: filled prompted, open unprompted).
+  for (const g of segs) {
+    for (const r of remindersOf(g.s)) el("circle", { cx: X(g.start + r.t / 60), cy: 8, r: 4, fill: "none", stroke: "var(--text-muted)", "stroke-width": 1.5 }, svg);
+    for (const b of breaksOf(g.s)) {
+      const x = X(g.start + b.t / 60);
+      el("path", { d: `M${x - 5},${T - 14}L${x + 5},${T - 14}L${x},${T - 6}Z`, fill: b.prompted ? "var(--text-secondary)" : "none",
+        stroke: "var(--text-secondary)", "stroke-width": b.prompted ? 0 : 1.2 }, svg);
+    }
+  }
+  // The line, broken at gaps and between sessions.
+  const color = COLOR[p.group] || "var(--text-secondary)";
+  let d = "", pen = false;
+  slots.forEach((x, j) => { if (x.v == null || (x.i === 0 && j)) pen = false; if (x.v == null) return; d += `${pen ? "L" : "M"}${X(j + 0.5).toFixed(1)},${Y(x.v).toFixed(1)}`; pen = true; });
+  el("path", { d, fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+  slots.forEach((x, j) => {   // lone minutes (no neighbour drawn) get a dot so they don't vanish
+    const prev = slots[j - 1], next = slots[j + 1];
+    const alone = x.v != null && !(prev?.v != null && prev.k === x.k) && !(next?.v != null && next.k === x.k);
+    if (alone) el("circle", { cx: X(j + 0.5), cy: Y(x.v), r: 2.5, fill: color }, svg);
+  });
+  const cross = el("line", { y1: T - 26, y2: H - B, stroke: "var(--text-muted)", "stroke-width": 1, visibility: "hidden" }, svg);
+  const mark = el("circle", { r: 5, fill: color, stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" }, svg);
+  const hit = el("rect", { x: L, y: 0, width: W - L - R, height: H - B, fill: "transparent" }, svg);
+  const tip = tooltip(box);
+  hit.addEventListener("mousemove", e => {
+    const r = svg.getBoundingClientRect(), mx = (e.clientX - r.left) / r.width * W;
+    const j = Math.min(slots.length - 1, Math.max(0, Math.floor((mx - L) / (W - L - R) * total)));
+    const x = slots[j];
+    if (!x) return;
+    cross.setAttribute("x1", X(j + 0.5)); cross.setAttribute("x2", X(j + 0.5)); cross.setAttribute("visibility", "visible");
+    if (x.v != null) { mark.setAttribute("cx", X(j + 0.5)); mark.setAttribute("cy", Y(x.v)); mark.setAttribute("visibility", "visible"); } else mark.setAttribute("visibility", "hidden");
+    const inMin = t => Math.floor(t / 60) === x.i;
+    const ev = [...remindersOf(x.s).filter(r => inMin(r.t)).map(r => `reminder ${r.n ?? ""}${r.how ? ` (ended: ${r.how === "break" ? "break" : r.how})` : ""}`),
+      ...breaksOf(x.s).filter(b => inMin(b.t)).map(b => `break: ${ruleText(b.rule)}, ${secs(b.seconds)}${b.prompted ? `, ${secs(b.sinceReminder)} after reminder ${b.reminder}` : ", unprompted"}`)];
+    const br = box.getBoundingClientRect();
+    tip.show(`<b>Session ${x.k + 1} · ${esc(when(x.s.startedAt))} · minute ${x.i + 1}</b><br><span class="k">Score</span> ${x.v != null ? score(x.v) : "–"}` +
+      (x.m ? ` · <span class="k">in view</span> ${pct(x.m.present)}` + (x.m.paused ? ` · <span class="k">paused</span> ${pct(x.m.paused)}` : "") : "") +
+      (ev.length ? `<br><span class="k">${esc(ev.join("; "))}</span>` : ""), e.clientX - br.left, e.clientY - br.top);
+  });
+  hit.addEventListener("mouseleave", () => { tip.hide(); cross.setAttribute("visibility", "hidden"); mark.setAttribute("visibility", "hidden"); });
+  renderS2Kv(p); renderS2Sessions(p);
+  if (scroll) $("s2Detail").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function renderS2Kv(p) {
+  const s = p.study2, list = (o, f = x => x) => Object.entries(o).filter(([, n]) => n).map(([k, n]) => `${ruleText(k)} ${f(n)}`).join(", ") || "–";
+  const rem = p.sessions.flatMap(remindersOf), how = rem.reduce((a, r) => (a[r.how || "no end logged"] = (a[r.how || "no end logged"] || 0) + 1, a), {});
+  const paused = Object.values(p.pausedBy).reduce((a, b) => a + b, 0);
+  $("s2DetailKv").innerHTML = [
+    ["Hours of use (goal 2 h)", `${hours(p.use)} of ${hours(p.seconds)} in sessions`],
+    ["Mean score · good ≥ 90 · poor < 75", `${score(p.meanScore)} · ${pct(p.goodShare)} · ${pct(p.poorShare)}`],
+    ["Breaks confirmed (unconfirmed)", `${p.confirmed} (${p.unconfirmed})`],
+    ["Breaks by signal", list(p.bySignal)],
+    ["Prompted, after reminder 1 / 2 / 3", `${[1, 2, 3].map(n => p.afterReminder[n] || 0).join(" / ")} · unprompted ${p.confirmed - [1, 2, 3].reduce((a, n) => a + (p.afterReminder[n] || 0), 0)}`],
+    ["Reminders shown · how they ended", `${p.reminders}${rem.length ? ` · ${list(how)}` : ""}`],
+    ["Paused (reading unreliable)", p.seconds ? `${pct(paused / p.seconds)} of session time: ${list(p.pausedBy, n => n < 60 ? `${n} s` : `${(n / 60).toFixed(1)} min`)}` : "–"],
+    ["Reached 2 h", s.goalReachedAt ? when(s.goalReachedAt) : p.use >= GOAL_S ? "yes (date not saved)" : "not yet"],
+    ["Questionnaire pop-up shown", s.shownAt ? `${when(s.shownAt)} (${s.reason === "date" ? "from 7 December" : "at 2 h"})` : "not yet"],
+    ["Questionnaire opened · pop-up closed", `${when(s.openedAt)} · ${when(s.closedAt)}`],
+  ].map(([k, v]) => `<span>${k}</span><span>${esc(v)}</span>`).join("");
+}
+
+function renderS2Sessions(p) {
+  $("s2Sessions").innerHTML = `<thead><tr><th>Session</th><th>Started</th><th>Mode</th><th>Length</th><th>Use</th><th>Score</th><th>Poor &lt; 75</th>
+    <th>Reminders</th><th>Breaks</th><th>Prompted / unprompted</th><th>Status</th></tr></thead><tbody>` +
+    p.sessions.map((s, k) => {
+      const b = s.breaks || {}, live = !s.ended && Date.now() - Date.parse(s.updatedAt) < 3 * 60e3;
+      return `<tr><td>${k + 1}</td><td>${esc(when(s.startedAt))}</td><td>${groupDot(s.mode || "?")}</td><td>${dur(s.seconds)}</td><td>${dur(s.useSeconds || 0)}</td>
+        <td>${score(s.meanScore)}</td><td>${pct(s.poorShare)}</td><td>${b.reminders ?? 0}</td><td>${b.confirmed ?? 0}</td><td>${b.prompted ?? 0} / ${b.unprompted ?? 0}</td>
+        <td class="muted">${s.ended ? "ended" : live ? "running" : "stopped (tab closed?)"}</td></tr>`;
+    }).join("") + `</tbody>`;
+}
+
+// ---- Study 2 CSV exports (the set shown: participants or test data) ----
+const csvVal = v => v == null ? "" : typeof v === "number" ? (Number.isInteger(v) ? String(v) : String(+v.toFixed(4))) : /[",\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : String(v);
+function downloadCsv(name, cols, rows) {
+  const text = [cols.join(","), ...rows.map(r => cols.map(c => csvVal(r[c])).join(","))].join("\n") + "\n";
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([text], { type: "text/csv" })), download: `study2_${s2.set}_${name}_${new Date().toISOString().slice(0, 10)}.csv` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  $("status").textContent = `Saved ${a.download} (${rows.length} rows).`;
+}
+const at = (iso, t) => iso ? new Date(Date.parse(iso) + t * 1000).toISOString() : "";
+function eachSession(f) {
+  const out = [];
+  for (const p of s2Rows()) {
+    let offset = 0;
+    p.sessions.forEach((s, k) => {
+      const base = { participant: p.number, participant_id: p.pid, group: p.group, session: k + 1, session_file: s.file, session_mode: s.mode, session_started: s.startedAt };
+      out.push(...f(p, s, base, offset));
+      offset += Math.max(1, (s.minutes || []).length, Math.ceil((s.seconds || 0) / 60));
+    });
+  }
+  return out;
+}
+const BASE_COLS = ["participant", "participant_id", "group", "session", "session_file", "session_mode", "session_started"];
+$("csvMinutes").onclick = () => downloadCsv("minutes", [...BASE_COLS, "minute", "minute_overall", "minute_start", "score", "present_share", "paused_share", "reminders_started", "breaks_started"],
+  eachSession((p, s, base, offset) => (s.minutes || []).map((m, i) => ({ ...base, minute: i + 1, minute_overall: offset + i + 1, minute_start: at(s.startedAt, i * 60),
+    score: m.score == null ? null : +(m.score * 100).toFixed(2), present_share: m.present, paused_share: m.paused,
+    reminders_started: remindersOf(s).filter(r => Math.floor(r.t / 60) === i).map(r => r.n).join(" "), breaks_started: breaksOf(s).filter(b => Math.floor(b.t / 60) === i).length }))));
+$("csvBreaks").onclick = () => downloadCsv("breaks", [...BASE_COLS, "start_s", "start_time", "minute_overall", "seconds", "signal", "prompted", "reminder", "seconds_from_reminder"],
+  eachSession((p, s, base, offset) => breaksOf(s).map(b => ({ ...base, start_s: b.t, start_time: at(s.startedAt, b.t), minute_overall: offset + Math.floor(b.t / 60) + 1,
+    seconds: b.seconds, signal: b.rule, prompted: b.prompted ? 1 : 0, reminder: b.reminder, seconds_from_reminder: b.sinceReminder }))));
+$("csvReminders").onclick = () => downloadCsv("reminders", [...BASE_COLS, "start_s", "start_time", "reminder", "cycle", "ended_how", "shown_seconds"],
+  eachSession((p, s, base) => remindersOf(s).map(r => ({ ...base, start_s: r.t, start_time: at(s.startedAt, r.t), reminder: r.n, cycle: r.cycle, ended_how: r.how, shown_seconds: r.seconds }))));
+$("csvPeople").onclick = () => downloadCsv("participants", ["participant", "participant_id", "group", "hours_of_use", "sessions", "mean_score", "poor_share", "good_share",
+  "confirmed_breaks", "breaks_per_hour", "prompted_share", "median_s_from_reminder", "reminders", "goal_reached_at", "questionnaire_shown_at", "questionnaire_reason", "questionnaire_opened_at"],
+  s2Rows().map(p => ({ participant: p.number, participant_id: p.pid, group: p.group, hours_of_use: +(p.use / 3600).toFixed(3), sessions: p.sessions.length,
+    mean_score: p.meanScore == null ? null : +(p.meanScore * 100).toFixed(2), poor_share: p.poorShare, good_share: p.goodShare, confirmed_breaks: p.confirmed,
+    breaks_per_hour: p.breaksPerHour, prompted_share: p.promptedShare, median_s_from_reminder: p.medianFromReminder, reminders: p.reminders,
+    goal_reached_at: p.study2.goalReachedAt, questionnaire_shown_at: p.study2.shownAt, questionnaire_reason: p.study2.reason, questionnaire_opened_at: p.study2.openedAt })));
+
+// ---- Study 1 / Study 2 switch, and Participants / Test data ----
+let STUDY_VIEW = q.get("study") === "2" ? "2" : q.get("study") === "1" ? "1" : (() => { try { return localStorage.getItem("posture-buddy.dashboard.study") || "1"; } catch { return "1"; } })();
+function showStudy(v) {
+  STUDY_VIEW = v;
+  try { localStorage.setItem("posture-buddy.dashboard.study", v); } catch {}
+  $("study1").hidden = v !== "1"; $("study1Sub").hidden = v !== "1";
+  $("study2").hidden = v !== "2"; $("study2Sub").hidden = v !== "2";
+  document.querySelectorAll("[data-study]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.study === v)));
+  if (v === "2") renderS2Groups(s2Rows());   // drawn at the panels' width, which is 0 while hidden
+}
+let resizeTimer = 0;
+addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (STUDY_VIEW === "2") renderS2Groups(s2Rows()); }, 150); });
+document.querySelectorAll("[data-study]").forEach(b => b.onclick = () => showStudy(b.dataset.study));
+document.querySelectorAll("[data-set]").forEach(b => b.onclick = () => {
+  s2.set = b.dataset.set;
+  document.querySelectorAll("[data-set]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  renderStudy2();
+});
+showStudy(STUDY_VIEW);
+
 // ---- load ----
 async function refresh() {   // works without a key when study storage is open
   $("status").textContent = "Loading…";
   try {
-    const people = await loadAll();
+    const all = await loadAll();
+    const people = all.filter(p => !p.pid.startsWith("s2-"));   // Study 1 only; Study 2 has its own view
     renderTiles(people); renderDumbbell(people); renderTable(people); renderCompanion(people);
-    $("status").textContent = `Updated ${new Date().toLocaleTimeString()}`;
+    s2.all = all.filter(p => p.pid.startsWith("s2-")).map(s2Person);
+    renderStudy2();
+    $("status").textContent = `Updated ${new Date().toLocaleTimeString()}` + (LOCAL_DATA ? " · local data (data/)" : "");
   } catch (e) {
     $("status").innerHTML = `<span class="error">${esc(!key && /doesn't match/.test(e.message) ? "Enter the study key." : e.message)}</span>`;
   }

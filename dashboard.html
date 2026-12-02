@@ -76,6 +76,20 @@
   #companionDetail[hidden] { display: none !important; }
   .kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
   .kv span:nth-child(odd) { color: var(--text-secondary); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: var(--surface-1); }
+  .seg button { border: 0; border-radius: 0; padding: 6px 12px; background: transparent; color: var(--text-secondary); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--grid); color: var(--text-primary); font-weight: 600; }
+  [hidden] { display: none !important; }
+  .bar2 { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+  .groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 24px; margin-top: 8px; }
+  .groups .mtitle { font-size: 13px; font-weight: 600; }
+  .groups .mnote { color: var(--text-muted); font-size: 12px; }
+  .legend .ring { background: none !important; border: 1.5px solid var(--text-muted); width: 9px; height: 9px; }
+  .legend .tri { width: 0; height: 0; border-radius: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 8px solid var(--text-secondary); background: none; }
+  .legend .tri.open { border-top-color: var(--text-muted); opacity: .55; }
+  .legend .dash { width: 14px; height: 0; border-radius: 0; border-top: 1px dashed var(--text-muted); background: none; vertical-align: 3px; }
+  .bad-note { color: var(--bad); }
   @media (max-width: 560px) { .viz-root { padding: 16px; } .tile .value { font-size: 24px; } }
 </style>
 </head>
@@ -85,7 +99,11 @@
   <header>
     <div>
       <h1>Posture study</h1>
-      <p class="sub">Each participant's two 22-minute sessions, scored against their calibration. Score: held posture, 0–100 (100 = their calibrated posture).</p>
+      <p class="sub" id="study1Sub">Each participant's two 22-minute sessions, scored against their calibration. Score: held posture, 0–100 (100 = their calibrated posture).</p>
+      <p class="sub" id="study2Sub" hidden>Study 2: remote testers using the companion on their own time toward 2 h. Odd numbers active, even passive. Score: the live posture score per minute, 0–100.</p>
+    </div>
+    <div class="seg" role="group" aria-label="Study">
+      <button type="button" data-study="1" aria-pressed="true">Study 1</button><button type="button" data-study="2" aria-pressed="false">Study 2</button>
     </div>
     <div class="controls">
       <input type="password" id="key" placeholder="study key" autocomplete="off" spellcheck="false" style="width:150px">
@@ -96,6 +114,7 @@
     </div>
   </header>
 
+  <div id="study1" style="display:grid; gap:20px">
   <section class="tiles" id="tiles"></section>
 
   <section class="card">
@@ -141,6 +160,52 @@
       <div class="sessions" id="sessionCards"></div>
     </div>
   </section>
+  </div>
+
+  <div id="study2" hidden style="display:grid; gap:20px">
+    <section class="bar2">
+      <div class="seg" role="group" aria-label="Data set">
+        <button type="button" data-set="participants" aria-pressed="true">Participants</button><button type="button" data-set="test" aria-pressed="false">Test data</button>
+      </div>
+      <div class="controls">
+        <span class="sub">Export CSV:</span>
+        <button type="button" id="csvMinutes" title="Score per minute of every session, for every participant in this set">Per-minute scores</button>
+        <button type="button" id="csvBreaks" title="Every confirmed movement break, for every participant in this set">Breaks</button>
+        <button type="button" id="csvReminders" title="Every reminder, when it fired and how it ended">Reminders</button>
+        <button type="button" id="csvPeople" title="The participant table below">Participant table</button>
+      </div>
+    </section>
+    <p class="sub" id="s2SetNote"></p>
+
+    <section class="tiles" id="s2Tiles"></section>
+
+    <section class="card">
+      <h2>Active vs passive</h2>
+      <p class="sub">Each dot is one participant; the bar and number are the group mean (each participant counts once).
+        Hover a dot for details, click it for the participant over time.</p>
+      <div class="legend"><span><i style="background:var(--active)"></i>Active (odd numbers)</span><span><i style="background:var(--passive)"></i>Passive (even numbers)</span></div>
+      <div class="groups" id="s2Groups"></div>
+    </section>
+
+    <section class="card">
+      <h2>Participants</h2>
+      <p class="sub">Hours: time with the camera on and someone in view, toward the 2 h goal. Score and poor posture (&lt; 75) are over scored
+        time, pooled across sessions. Prompted: share of confirmed breaks that came after a reminder in their cycle. Reminder → break:
+        median seconds from that reminder's start to the break's start. Click a row for the participant over time.</p>
+      <div class="table-wrap" style="margin-top:8px"><table id="s2Table"></table></div>
+    </section>
+
+    <section class="card" id="s2Detail" hidden>
+      <div style="display:grid; gap:10px">
+        <h2 id="s2DetailTitle"></h2>
+        <p class="sub" id="s2DetailNote"></p>
+        <div class="legend" id="s2DetailLegend"></div>
+        <div class="chart" id="s2Chart"></div>
+        <div class="kv" id="s2DetailKv" style="max-width:760px; grid-template-columns: minmax(0, 280px) 1fr"></div>
+        <div class="table-wrap"><table id="s2Sessions"></table></div>
+      </div>
+    </section>
+  </div>
 </main>
 </div>
 <script type="module" src="src/dashboard.js"></script>

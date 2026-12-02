@@ -312,6 +312,7 @@ export function summarizeCompanion({ header, events, frames }, file = "") {
     seconds: Math.round(seconds), ended: events.some(e => e.name === "session_end"), breakEveryMin: header?.breakEveryMin ?? null,
     presentShare: share(rows, r => r.present === 1),
     useSeconds: rows.filter(r => r.present === 1).length,   // camera on and someone in view (Study 2's goal counts this)
+    scoredSeconds: live.length,   // seconds with a live score: what meanScore and the shares are over (to pool sessions)
     pausedShare: rows.length ? paused / rows.length : null, pausedSeconds: pausedBy,
     meanScore: mean(live), goodShare: share(live, v => v >= (header?.goodAbove ?? 90) / 100), poorShare: share(live, v => v < (header?.poorBelow ?? 75) / 100),
     meanHeldScore: mean(held),
@@ -322,6 +323,11 @@ export function summarizeCompanion({ header, events, frames }, file = "") {
     // For the chart: reminders shown and breaks taken (older sessions: break_reminder, break_started).
     breakEvents: events.filter(e => ["break_reminder", "break_reminder_start", "break_started", "break_start", "break_done"].includes(e.name))
       .map(e => ({ t: Math.round(e.t), name: { break_reminder: "reminder", break_reminder_start: "reminder", break_started: "started", break_start: "started", break_done: "done" }[e.name], n: e.reminder?.n ?? e.reminder ?? null })),
+    // Each reminder: when it fired (s into the session), which one in its cycle, and how it ended (timeout, or break).
+    reminderList: events.filter(e => e.name === "break_reminder_start").map(e => {
+      const end = events.find(x => x.name === "break_reminder_end" && x.t >= e.t && x.reminder === e.reminder && x.cycle === e.cycle);
+      return { t: Math.round(e.t), n: e.reminder ?? null, cycle: e.cycle ?? null, how: end?.how ?? null, seconds: end?.seconds ?? null };
+    }),
     updatedAt: new Date().toISOString(),
   };
 }
