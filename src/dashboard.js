@@ -165,18 +165,30 @@ function renderTable(people) {
 // ---- companion sessions ----
 const dur = s => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`; };
 const mins = s => s ? `${Math.round(s / 60)} min` : "–";
+const secs = s => s == null ? "–" : s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+// Breaks, from sessions with break detection (reminders, confirmed breaks, prompted or not) or older ones (reminders,
+// breaks finished with the countdown).
+function breakStats(s) {
+  const b = s.breaks || {};
+  if (b.detected) return { reminders: b.reminders ?? 0, breaks: b.confirmed ?? 0, prompted: `${b.prompted ?? 0} / ${b.unprompted ?? 0}`, median: b.medianSecondsFromReminder,
+    marks: (b.list || []).map(x => ({ t: x.t, text: `break: ${x.rule?.replaceAll("_", " ")}, ${secs(x.seconds)}${x.prompted ? `, ${secs(x.sinceReminder)} after reminder ${x.reminder}` : ", unprompted"}` })) };
+  return { reminders: b.reminders ?? 0, breaks: b.done ?? 0, prompted: "–", median: null,
+    marks: (s.breakEvents || []).filter(e => e.name === "started").map(e => ({ t: e.t, text: "break started" })) };
+}
 function renderCompanion(people) {
   const rows = people.flatMap(p => p.companion).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
   if (!rows.length) { $("companionTable").innerHTML = `<tbody><tr><td class="muted" style="text-align:left">No companion sessions yet.</td></tr></tbody>`; return; }
-  $("companionTable").innerHTML = `<thead><tr><th>Participant</th><th>Started</th><th>Mode</th><th>Length</th><th>In view</th><th>Score</th>
-    <th>Good ≥ 90</th><th>Poor &lt; 75</th><th>Happy blob</th><th>Distressed blob</th><th>Reminders</th><th>Breaks taken</th><th>Snoozed</th><th>Skipped</th><th>Status</th></tr></thead><tbody>` +
+  $("companionTable").innerHTML = `<thead><tr><th>Participant</th><th>Started</th><th>Mode</th><th>Length</th><th>In view</th><th title="Reading unreliable: nothing scored">Paused</th><th>Score</th>
+    <th>Good ≥ 90</th><th>Poor &lt; 75</th><th>Happy blob</th><th>Distressed blob</th><th>Reminders</th><th>Breaks</th><th title="Breaks after a reminder in their cycle / without one">Prompted / unprompted</th>
+    <th title="Median time from the reminder's start to the break's start">Reminder → break</th><th>Status</th></tr></thead><tbody>` +
     rows.map((s, i) => {
-      const b = s.breaks || {};
+      const b = breakStats(s);
       const live = !s.ended && Date.now() - Date.parse(s.updatedAt) < 3 * 60e3;
       return `<tr data-i="${i}"><td>${esc(s.participant)}</td><td>${s.startedAt ? new Date(s.startedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "–"}</td>
         <td><i class="dot" style="background:${COLOR[s.mode] || "var(--text-muted)"}"></i>${esc(s.mode || "?")}</td><td>${dur(s.seconds)}</td><td>${pct(s.presentShare)}</td>
+        <td>${s.readingChecks ? pct(s.pausedShare) : "–"}</td>
         <td>${score(s.meanScore)}</td><td>${pct(s.goodShare)}</td><td>${pct(s.poorShare)}</td><td>${mins(s.joySeconds)}</td><td>${mins(s.distressSeconds)}</td>
-        ${s.breakEveryMin ? [b.reminders, b.done, b.snoozed, b.skipped].map(n => `<td>${n ?? 0}</td>`).join("") : `<td>off</td><td>–</td><td>–</td><td>–</td>`}
+        <td>${s.breakEveryMin ? b.reminders : "off"}</td><td>${b.breaks}</td><td>${b.prompted}</td><td>${secs(b.median)}</td>
         <td class="muted">${s.ended ? "ended" : live ? "running" : "stopped (tab closed?)"}</td></tr>`;
     }).join("") + `</tbody>`;
   $("companionTable").querySelectorAll("tbody tr[data-i]").forEach(tr => tr.onclick = () => {
@@ -188,9 +200,13 @@ function renderCompanion(people) {
 function showCompanion(s) {
   $("companionDetail").hidden = false;
   $("companionTitle").textContent = `${s.participant} · ${s.mode} · ${s.startedAt ? new Date(s.startedAt).toLocaleString() : ""}`;
-  const b = s.breaks || {};
-  $("companionNote").textContent = `Score per minute (in view only; gaps: nobody in view). Dashed lines: 90 (good) and 75 (poor). ` +
-    (s.breakEveryMin ? `Breaks every ${s.breakEveryMin} min: ${b.reminders ?? 0} reminders, ${b.started ?? 0} started, ${b.done ?? 0} finished, ${b.snoozed ?? 0} snoozed, ${b.skipped ?? 0} skipped. Marks along the top: breaks taken.` : "Movement breaks were off.");
+  const b = s.breaks || {}, bs = breakStats(s);
+  const paused = s.readingChecks && s.pausedSeconds ? Object.entries(s.pausedSeconds).filter(([, n]) => n).map(([k, n]) => `${k.replaceAll("_", " ")} ${secs(n)}`).join(", ") : "";
+  $("companionNote").textContent = `Score per minute (scored time in view only; gaps: nobody in view, or the reading paused). Dashed lines: 90 (good) and 75 (poor). ` +
+    (paused ? `Paused: ${paused}. ` : "") +
+    (b.detected ? `Reminders every ${s.breakEveryMin} min: ${b.reminders ?? 0} shown, ${b.cyclesWithoutBreak ?? 0} cycles ended without a break. ` +
+      `Breaks: ${b.confirmed ?? 0} confirmed (${b.prompted ?? 0} prompted, ${b.unprompted ?? 0} unprompted), ${b.unconfirmed ?? 0} unconfirmed, mean ${secs(b.meanBreakSeconds)}. Along the top: ○ reminders, ▼ breaks.`
+    : s.breakEveryMin ? `Breaks every ${s.breakEveryMin} min: ${b.reminders ?? 0} reminders, ${b.started ?? 0} started, ${b.done ?? 0} finished, ${b.snoozed ?? 0} snoozed, ${b.skipped ?? 0} skipped. Marks along the top: breaks taken.` : "Movement breaks were off.");
   const box = $("companionChart");
   box.replaceChildren();
   const pts = (s.minutes || []).map((m, i) => ({ min: i + 0.5, v: m.score }));
@@ -212,9 +228,11 @@ function showCompanion(s) {
     el("text", { x: W - R + 8, y: Y(v) + 4 }, svg).textContent = `${Math.round(v * 100)} ${label}`;
   }
   for (let m = 0; m <= maxMin; m += tick) el("text", { x: X(m), y: H - 6, "text-anchor": "middle" }, svg).textContent = m < 60 || m % 60 ? `${m} min` : `${m / 60} h`;
-  // Breaks taken: a mark along the top at each start.
-  for (const e of (s.breakEvents || []).filter(e => e.name === "started"))
-    el("path", { d: `M${X(e.t / 60) - 5},${T - 12}L${X(e.t / 60) + 5},${T - 12}L${X(e.t / 60)},${T - 4}Z`, fill: "var(--text-secondary)" }, svg);
+  // Along the top: reminders shown (open circles) and breaks taken (triangles).
+  for (const e of (s.breakEvents || []).filter(e => e.name === "reminder"))
+    el("circle", { cx: X(e.t / 60), cy: T - 8, r: 4, fill: "none", stroke: "var(--text-muted)", "stroke-width": 1.5 }, svg);
+  for (const m of bs.marks)
+    el("path", { d: `M${X(m.t / 60) - 5},${T - 12}L${X(m.t / 60) + 5},${T - 12}L${X(m.t / 60)},${T - 4}Z`, fill: "var(--text-secondary)" }, svg);
   let d = "", pen = false;
   for (const p of pts) { if (p.v == null) { pen = false; continue; } d += `${pen ? "L" : "M"}${X(p.min).toFixed(1)},${Y(p.v).toFixed(1)}`; pen = true; }
   const color = COLOR[s.mode] || "var(--text-secondary)";
@@ -230,9 +248,10 @@ function showCompanion(s) {
     const p = pts[i], m = s.minutes[i];
     cross.setAttribute("x1", X(p.min)); cross.setAttribute("x2", X(p.min)); cross.setAttribute("visibility", "visible");
     if (p.v != null) { mark.setAttribute("cx", X(p.min)); mark.setAttribute("cy", Y(p.v)); mark.setAttribute("visibility", "visible"); } else mark.setAttribute("visibility", "hidden");
-    const ev = (s.breakEvents || []).filter(e => Math.floor(e.t / 60) === i).map(e => `break ${e.name}`);
+    const ev = [...(s.breakEvents || []).filter(e => e.name === "reminder" && Math.floor(e.t / 60) === i).map(e => `reminder ${e.n ?? ""}`.trim()),
+      ...bs.marks.filter(x => Math.floor(x.t / 60) === i).map(x => x.text)];
     const br = box.getBoundingClientRect();
-    tip.show(`<b>Minute ${i + 1}</b><br><span class="k">Score</span> ${p.v != null ? score(p.v) : "–"} · <span class="k">in view</span> ${pct(m.present)}` +
+    tip.show(`<b>Minute ${i + 1}</b><br><span class="k">Score</span> ${p.v != null ? score(p.v) : "–"} · <span class="k">in view</span> ${pct(m.present)}` + (m.paused ? ` · <span class="k">paused</span> ${pct(m.paused)}` : "") +
       (ev.length ? `<br><span class="k">${esc(ev.join(", "))}</span>` : ""), e.clientX - br.left, e.clientY - br.top);
   });
   hit.addEventListener("mouseleave", () => { tip.hide(); cross.setAttribute("visibility", "hidden"); mark.setAttribute("visibility", "hidden"); });

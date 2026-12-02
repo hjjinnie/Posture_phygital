@@ -17,7 +17,7 @@
 //                           display health, 4 s average and held posture metrics
 //   summary.json            per-session totals, plus each session's camera check, to spot a changed setup
 import { extractFeatures, median } from "./posture.js";
-import { PosturePipeline, SETTINGS, FIELDS } from "./pipeline.js";
+import { PosturePipeline, SETTINGS, FIELDS, LEGACY_SETTINGS } from "./pipeline.js";
 
 export const STUDY = { sessionMinutes: 22, cameraCheckSeconds: 5 };
 export const ORDERS = { A: ["passive", "active"], B: ["active", "passive"] };   // A: passive first
@@ -161,7 +161,8 @@ export function scoreSession(log, baseline) {
   const start = ev("timer_start"), end = ev("timer_end") ?? Infinity;
   if (start === undefined) return null;
   const rows = [];
-  const pipe = new PosturePipeline(baseline, { onSecond: row => rows.push(row) });
+  // Recordings made before the reading checks are scored as they always were.
+  const pipe = new PosturePipeline(baseline, { settings: log.header?.readingChecks ? {} : LEGACY_SETTINGS, onSecond: row => rows.push(row) });
   for (const f of log.frames) if (f.t >= start && f.t <= end) pipe.push(f.t, featuresOf(f, log.header));
   const held = rows.filter(r => r.status === "held");
   const avg = (list, k) => list.length ? list.reduce((a, r) => a + r[k], 0) / list.length : null;
@@ -171,7 +172,8 @@ export function scoreSession(log, baseline) {
     presentShare: rows.length ? rows.filter(r => r.present).length / rows.length : 0,
     secondsHeld: held.length,
     secondsIgnored: { outOfView: count("absent"), stretchingOrReaching: count("arms"), movingQuickly: count("moving"),
-      settlingBack: count("settling"), postureStillChanging: count("unsteady") },
+      settlingBack: count("settling"), postureStillChanging: count("unsteady"),
+      unreliableReading: ["stood_up", "low_confidence", "out_of_frame", "distance", "turned_away"].reduce((n, s) => n + count(s), 0) },
     meanHeldScore: avg(held, "held_score"),
     secondsHeldPoor: held.filter(r => r.held_score < SETTINGS.goodScore).length,
     meanHealth: avg(rows, "health"), finalHealth: rows.at(-1)?.health ?? null,
@@ -237,34 +239,89 @@ export async function loadParticipant(pid) {
 // ---- companion sessions (chrome.html) ----
 // Each companion session's recording (companion_<date-time>_<mode>.jsonl) gets a small summary beside it
 // (companion_<date-time>_<mode>.summary.json), rewritten every minute while it runs, which the dashboard reads.
-// Score: the live posture score as a 10 s average (what the companion's rewards follow), 0-1, over time in view.
+// Score: the live posture score as a 10 s average (what the companion's rewards follow), 0-1, over scorable time in view.
 export const companionSummaryFile = file => file.replace(/\.jsonl$/, ".summary.json");
 export const saveCompanionSummary = (pid, file, summary) => save(pid, companionSummaryFile(file), JSON.stringify(summary), "replace");
+export const saveJson = (pid, file, obj) => save(pid, file, JSON.stringify(obj, null, 2), "replace");
+export async function loadJson(pid, file) { const r = await load(pid, file); return r ? r.json() : null; }
+// A participant's files: [{name, bytes, updated}] ([] when none, or when the local app can't list them).
+export async function listFiles(pid) {
+  const r = await fetch(cloud() ? `${STORAGE.api}/api/data/${encodeURIComponent(pid)}/` : `data/${encodeURIComponent(pid)}/`, { cache: "no-store", headers: auth() }).catch(() => null);
+  return r?.ok ? r.json().catch(() => []) : [];
+}
+// Study 2: the next participant number, from a counter on the server (so two people signing up at once never share one).
+// test: the research team's numbers (test1, test2...) instead of participants' (1, 2...).
+export async function assignNumber(test = false) {
+  const url = cloud() ? `${STORAGE.api}/api/assign?study=2${test ? "&test=1" : ""}` : `assign?study=2${test ? "&test=1" : ""}`;
+  let r;
+  try { r = await fetch(url, { method: "POST", headers: auth() }); } catch (e) { throw unreachable(e); }
+  if (!r.ok) throw failure(r, "getting a participant number");
+  return (await r.json()).number;
+}
+
+const READING_STATES = ["stood_up", "absent", "low_confidence", "out_of_frame", "distance", "turned_away"];
 export function summarizeCompanion({ header, events, frames }, file = "") {
   const rows = frames.filter(r => r.status !== undefined);
   const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const median = a => { if (!a.length) return null; const v = [...a].sort((x, y) => x - y), m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
   const share = (a, f) => a.length ? a.filter(f).length / a.length : null;
   const count = name => events.filter(e => e.name === name).length;
-  const live = rows.filter(r => r.present === 1 && r.live_score !== "" && r.live_score != null).map(r => +r.live_score);
+  const hasScore = r => r.present === 1 && r.live_score !== "" && r.live_score != null;
+  const live = rows.filter(hasScore).map(r => +r.live_score);
   const held = rows.filter(r => r.status === "held" && r.held_score !== "" && r.held_score != null).map(r => +r.held_score);
   const minutes = [];
   for (const r of rows) {
-    const m = minutes[Math.max(0, Math.floor((r.t - 0.001) / 60))] ??= { n: 0, present: 0, sum: 0, k: 0 };
+    const m = minutes[Math.max(0, Math.floor((r.t - 0.001) / 60))] ??= { n: 0, present: 0, paused: 0, sum: 0, k: 0 };
     m.n++;
     if (r.present === 1) m.present++;
-    if (r.present === 1 && r.live_score !== "" && r.live_score != null) { m.sum += +r.live_score; m.k++; }
+    if (r.reading) m.paused++;
+    if (hasScore(r)) { m.sum += +r.live_score; m.k++; }
   }
+  // Reading checks (Change 1): seconds paused, by state.
+  const pausedBy = Object.fromEntries(READING_STATES.map(k => [k, rows.filter(r => r.reading === k).length]));
+  const paused = rows.filter(r => r.reading).length;
+
+  // Movement breaks. Sessions since break detection (break_start ... break_end) and older ones (break_started, break_done).
+  const breaks = { reminders: count("break_reminder") + count("break_reminder_start") };
+  if (events.some(e => /^break_(start|reminder_start|confirmed|end|unconfirmed)$/.test(e.name))) {
+    const list = [];
+    let current = null;
+    for (const e of events) {
+      if (e.name === "break_start") current = { start: e.t, signal: e.signal, prompted: !!e.reminder, reminder: e.reminder?.n ?? null, sinceReminder: e.reminder?.seconds ?? null };
+      else if (e.name === "break_confirmed" && current) current.rule = e.rule;
+      else if (e.name === "break_end" && current) { list.push({ ...current, seconds: e.seconds, rule: current.rule ?? e.rule }); current = null; }
+      else if (e.name === "break_unconfirmed") current = null;
+    }
+    const prompted = list.filter(b => b.prompted);
+    Object.assign(breaks, {
+      detected: true, confirmed: list.length, unconfirmed: count("break_unconfirmed"),
+      bySignal: Object.fromEntries(["out_of_view", "stood_up", "moving", "stretch_arms", "stretch_seated", "mixed"].map(k => [k, list.filter(b => b.rule === k).length])),
+      prompted: prompted.length, unprompted: list.length - prompted.length,
+      promptedAfterReminder: Object.fromEntries([1, 2, 3].map(n => [n, prompted.filter(b => b.reminder === n).length])),
+      medianSecondsFromReminder: median(prompted.map(b => b.sinceReminder).filter(v => v != null)),
+      cyclesWithoutBreak: events.filter(e => e.name === "break_reminder_end" && e.reminder === 3 && e.how === "timeout").length,
+      meanBreakSeconds: mean(list.map(b => b.seconds)),
+      list: list.map(b => ({ t: Math.round(b.start), seconds: Math.round(b.seconds), rule: b.rule, prompted: b.prompted, reminder: b.reminder, sinceReminder: b.sinceReminder == null ? null : Math.round(b.sinceReminder) })),
+    });
+  } else Object.assign(breaks, { started: count("break_started"), done: count("break_done"), snoozed: count("break_snoozed"), skipped: count("break_skipped") });
+
   const seconds = Math.max(rows.at(-1)?.t ?? 0, events.at(-1)?.t ?? 0);
   return {
-    participant: header?.participant, file, mode: header?.mode, startedAt: header?.startedAt,
+    participant: header?.participant, displayId: header?.displayId, study: header?.study ?? null, test: !!header?.test,
+    file, mode: header?.mode, startedAt: header?.startedAt, readingChecks: !!header?.readingChecks,
     seconds: Math.round(seconds), ended: events.some(e => e.name === "session_end"), breakEveryMin: header?.breakEveryMin ?? null,
     presentShare: share(rows, r => r.present === 1),
+    useSeconds: rows.filter(r => r.present === 1).length,   // camera on and someone in view (Study 2's goal counts this)
+    pausedShare: rows.length ? paused / rows.length : null, pausedSeconds: pausedBy,
     meanScore: mean(live), goodShare: share(live, v => v >= (header?.goodAbove ?? 90) / 100), poorShare: share(live, v => v < (header?.poorBelow ?? 75) / 100),
     meanHeldScore: mean(held),
     joySeconds: rows.filter(r => r.joy > 0).length, distressSeconds: rows.filter(r => r.distress > 0).length,
-    breaks: { reminders: count("break_reminder"), started: count("break_started"), done: count("break_done"), snoozed: count("break_snoozed"), skipped: count("break_skipped") },
-    minutes: Array.from(minutes, m => m ? { score: m.k ? +(m.sum / m.k).toFixed(4) : null, present: +(m.present / m.n).toFixed(3) } : { score: null, present: 0 }),
-    breakEvents: events.filter(e => e.name.startsWith("break_")).map(e => ({ t: Math.round(e.t), name: e.name.slice(6) })),
+    sustainedPoorSeconds: rows.filter(r => r.sustain > 0).length,
+    breaks,
+    minutes: Array.from(minutes, m => m ? { score: m.k ? +(m.sum / m.k).toFixed(4) : null, present: +(m.present / m.n).toFixed(3), paused: +(m.paused / m.n).toFixed(3) } : { score: null, present: 0, paused: 0 }),
+    // For the chart: reminders shown and breaks taken (older sessions: break_reminder, break_started).
+    breakEvents: events.filter(e => ["break_reminder", "break_reminder_start", "break_started", "break_start", "break_done"].includes(e.name))
+      .map(e => ({ t: Math.round(e.t), name: { break_reminder: "reminder", break_reminder_start: "reminder", break_started: "started", break_start: "started", break_done: "done" }[e.name], n: e.reminder?.n ?? e.reminder ?? null })),
     updatedAt: new Date().toISOString(),
   };
 }

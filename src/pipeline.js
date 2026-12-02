@@ -1,7 +1,10 @@
 // Posture pipeline: pose features in, what the artifact shows out. Deterministic in the timestamps it's given, so the
 // live app and the re-scoring of a recorded session (study.js) produce the same numbers.
 //
-//   every frame:   is this moment ignorable? (out of view, stretching, reaching, moving quickly, or settling back)
+//   every frame:   is the camera's reading reliable? (readingChecks: in view, visible, in frame, at the calibrated
+//                  distance, facing the screen) If not, nothing is scored, not even the live posture, until it has been
+//                  reliable again for settleSeconds.
+//                  is this moment ignorable? (out of view, stretching, reaching, moving quickly, or settling back)
 //                  otherwise: One Euro filter -> calibrated posture state (scorePosture)
 //   every second:  if the last 4 s were clean and steady, their average is the "held" posture -> display health
 //
@@ -25,7 +28,22 @@ export const SETTINGS = {
   cleanShare: 0.75,       // ...and this share of the window's frames are clean (not ignored)
   settleSeconds: 2,       // after an ignored moment, also ignore this long while the person settles back
   absentSeconds: 1,       // no usable pose this long = out of view
-  minConfidence: 0.5,     // ears and shoulders must be this visible
+  minConfidence: 0.6,     // ears and shoulders must be this visible (0.5 before the reading checks)
+  // Reading checks: an unreliable reading pauses all scoring, the live posture included. Off for recordings made before
+  // them (their header has no readingChecks), so re-scoring those gives the numbers they always had (LEGACY_SETTINGS).
+  readingChecks: true,
+  reading: {              // starting values, to tune in a pilot
+    goneVis: 0.3,         //   absent: ears, shoulders and nose all less visible than this
+    hipVis: 0.5,          //   stood up: a hip this visible while the head is gone or at the top edge
+    lowVis: 0.6,          //   low confidence: the least visible of ears, shoulders and nose below this
+    shoulderGone: 0.3,    //   out of frame: one shoulder less visible than this (the other clearly visible)...
+    edgeX: 0.1,           //   ...or the shoulders' midpoint within this share of the left or right edge...
+    edgeTop: 0.1,         //   ...or the ears within this share of the top edge
+    tooClose: 1.4,        //   distance: shoulder width above this share of calibration...
+    tooFar: 0.6,          //   ...or below this
+    turnedWidth: 0.7,     //   turned away: shoulder width below this share of calibration...
+    turnedNose: 0.35,     //   ...or the nose this share of shoulder width further sideways than at calibration
+  },
   moveSpeed: 0.6,         // head/shoulders moving faster than this many shoulder-widths per second = quick movement
   scaleSpeed: 0.35,       // shoulder width changing faster than this share per second = lunging toward/away
   wristAboveHead: 0.25,   // wrist this many shoulder-widths above the ears = stretching
@@ -40,6 +58,15 @@ export const SETTINGS = {
   liveHealthSeconds: 45,  // liveTarget(): the slow wellness channel is a 45 s average of the live score
 };
 
+// Settings for recordings made before the reading checks: re-scoring them gives the numbers they always had.
+export const LEGACY_SETTINGS = { readingChecks: false, minConfidence: 0.5 };
+
+// Reading states, in the order they're checked (the first that applies wins), and what the companion shows for each.
+export const READING_LABELS = {
+  stood_up: "Paused", absent: "Paused", low_confidence: "Paused. View Obstructed", out_of_frame: "Paused. Out of Frame",
+  distance: "Paused. Adjust Distance", turned_away: "Paused. Face Screen",
+};
+
 // The posture-state fields that are averaged, held and recorded.
 export const FIELDS = ["score", "trunk", "lateral", "head", "headRoll", "shoulderTilt", "protraction", "elevL", "elevR",
   "sevTrunk", "sevStack", "sevLateral", "sevHead", "sevShoulders"];
@@ -49,7 +76,8 @@ const pick = s => ({
   sevTrunk: s.sev.trunk, sevStack: s.sev.stack, sevLateral: s.sev.lateral, sevHead: s.sev.head, sevShoulders: s.sev.shoulders,
 });
 const mean = list => Object.fromEntries(FIELDS.map(k => [k, list.reduce((a, v) => a + v[k], 0) / list.length]));
-const IGNORED = { absent: "out of view", arms: "stretching or reaching", moving: "moving quickly", settling: "settling back", unsteady: "posture still changing" };
+const IGNORED = { absent: "out of view", arms: "stretching or reaching", moving: "moving quickly", settling: "settling back", unsteady: "posture still changing",
+  stood_up: "stood up", low_confidence: "view obstructed", out_of_frame: "out of frame", distance: "too close or too far", turned_away: "turned away" };
 
 export class PosturePipeline {
   // baseline: calibration features (posture.js median of extractFeatures). onSecond(row) is called once a second.
@@ -67,14 +95,46 @@ export class PosturePipeline {
     this.poorShape = null;     // the last held poor posture: what the artifact shows, scaled by lost health
     this.status = "starting";
     this.present = false;
-    this.live = null; this.liveT = null; this.liveSeen = false;
+    this.live = null; this.liveT = null; this.liveSeen = false; this.liveDims = null;
+    this.why = null;           // why the latest frame was ignored (as #ignorable), or null
+    this.reading = null;       // the latest frame's reading state (READING_LABELS) when unreliable, or null
+    this.motion = null;        // the latest frame's movement: "arms", "moving" or null, whatever the reading (breaks.js)
+    this.readingQuietUntil = -Infinity;
     this.liveHealth = this.cfg.startHealth;   // slow average of the live score (the blob's wilt), as before the study model
+  }
+
+  // Is the camera's reading reliable? The first state that applies (READING_LABELS order), or null.
+  #check(raw) {
+    const r = this.cfg.reading, b = this.baseline;
+    if (!raw) return "absent";
+    const head = Math.max(raw.earLV, raw.earRV, raw.noseV);
+    if (Math.max(raw.hipLV, raw.hipRV) >= r.hipVis && (head < r.goneVis || raw.earY < r.edgeTop * raw.H)) return "stood_up";
+    if (Math.max(head, raw.shLV, raw.shRV) < r.goneVis) return "absent";
+    const shoulderGone = Math.min(raw.shLV, raw.shRV) < r.shoulderGone && Math.max(raw.shLV, raw.shRV) >= r.lowVis;
+    if (!shoulderGone && raw.confAll < r.lowVis) return "low_confidence";
+    if (shoulderGone || raw.shX < r.edgeX * raw.W || raw.shX > (1 - r.edgeX) * raw.W || raw.earY < r.edgeTop * raw.H) return "out_of_frame";
+    const width = raw.S / b.S;
+    if (width > r.tooClose || width < r.tooFar) return "distance";
+    if (width < r.turnedWidth || (b.noseOff != null && Math.abs(raw.noseOff - b.noseOff) > r.turnedNose)) return "turned_away";   // older calibrations have no nose
+    return null;
   }
 
   // Why this frame should be ignored, or null if it can be scored. raw = extractFeatures(...) output.
   #ignorable(t, raw) {
     const c = this.cfg;
-    if (!raw || raw.conf < c.minConfidence) { this.prev = null; return "absent"; }
+    if (c.readingChecks) {
+      this.reading = this.#check(raw);
+      this.motion = this.#motion(t, raw, c.reading.goneVis);   // movement still counts for breaks when the reading isn't scorable
+      return this.reading || this.motion;
+    }
+    if (!raw || raw.conf < c.minConfidence) { this.prev = null; this.motion = null; return "absent"; }
+    return this.motion = this.#motion(t, raw, c.minConfidence);
+  }
+
+  // Stretching or reaching ("arms"), moving quickly ("moving"), or null.
+  #motion(t, raw, minConf) {
+    const c = this.cfg;
+    if (!raw || raw.conf < minConf) { this.prev = null; return null; }
     // Speed of the head and shoulders, in shoulder-widths per second, lightly smoothed.
     if (this.prev) {
       const dt = Math.max(1e-3, t - this.prev.t), S = raw.S;
@@ -101,18 +161,25 @@ export class PosturePipeline {
     let why = this.#ignorable(t, raw);
     if (why) this.quietUntil = t + c.settleSeconds;
     else if (t < this.quietUntil) why = "settling";
+    this.why = why;
     if (why !== "absent") this.lastSeen = t;
     let v = null;
-    if (raw && raw.conf >= c.minConfidence) {
+    // Scorable: with the reading checks, a reliable reading for settleSeconds; before them, ears and shoulders in view.
+    if (c.readingChecks && this.reading) this.readingQuietUntil = t + c.settleSeconds;
+    const scorable = c.readingChecks ? !this.reading && t >= this.readingQuietUntil : raw && raw.conf >= c.minConfidence;
+    if (scorable) {
       // Live posture (filtered only): what the artifact shows, so it responds at once.
-      this.live = pick(scorePosture(this.filter.apply(raw, t), this.baseline));
+      const sp = scorePosture(this.filter.apply(raw, t), this.baseline);
+      this.live = pick(sp);
+      this.liveDims = { ...sp.dims, headRoll: sp.headRoll };
       // Only the gap since the last frame counts (at most 0.5 s): after time out of view, health carries on from where it
       // froze instead of jumping to the new score.
       if (this.liveT !== null) this.liveHealth += (1 - Math.exp(-Math.min(t - this.liveT, 0.5) / c.liveHealthSeconds)) * (this.live.score - this.liveHealth);
       this.liveT = t;
       if (!why) v = this.inst = this.live;
     }
-    this.liveSeen = why !== "absent";
+    this.liveSeen = c.readingChecks ? scorable : why !== "absent";   // paused readings: no live posture at all
+    if (!this.liveSeen) this.liveDims = null;
     this.frames.push({ t, v, why });
     while (this.frames.length && this.frames[0].t <= t - c.avgSeconds) this.frames.shift();
     const clean = this.frames.filter(f => f.v);
@@ -158,7 +225,8 @@ export class PosturePipeline {
 
   // One record per second: what the study CSV stores.
   row(ts) {
-    const r = { t: +(ts - this.t0).toFixed(3), present: this.present ? 1 : 0, status: this.status, health: this.health };
+    const r = { t: +(ts - this.t0).toFixed(3), present: this.present ? 1 : 0, status: this.status, health: this.health,
+      reading: this.cfg.readingChecks ? this.reading ?? "" : "" };
     for (const [prefix, src] of [["avg4", this.present ? this.avg : null], ["held", this.held]])
       for (const k of FIELDS) r[`${prefix}_${k}`] = src ? src[k] : "";
     return r;

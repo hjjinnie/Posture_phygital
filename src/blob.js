@@ -9,6 +9,11 @@
 //                             6 at 2 h; each grows with health (slow), up to 1.5x the blob; paused while nobody is in view
 //   setMood(joy, distress)  = rewards for how long a posture has lasted (the companion page): joy widens the smile and
 //                             adds a little bounce; distress frowns, shivers and sweats
+//   setTarget() extras, all optional (the main app and the Pi screen leave them out and look as before):
+//     sustain (0-1, default 1)  how much the face, the state colour and the wilt show; the companion raises it only
+//                               once poor posture has lasted (the shape always follows posture at once)
+//     gray (0-1, default 0)     faded to gray: the reading is paused (eased over about a second)
+//     bob (0-1, default 0)      bobbing happily up and down, with the joy smile: a movement break
 // It floats: nothing is anchored to the ground; posture deforms it around its centre of mass.
 //
 // Rendered by raymarching a signed-distance field inside a proxy box, so pieces can split off and
@@ -571,6 +576,7 @@ export class JelloBlob {
       trunk: S(0, 18), lateral: S(0, 18), head: S(0, 22), headRoll: S(0, 22), shoulderTilt: S(0, 22),
       protraction: S(0, 22), elevL: S(0, 30), elevR: S(0, 30), health: S(0.85, 2), presence: S(1, 6),
       joy: S(0, 3), distress: S(0, 3),
+      sustain: S(1, 40), gray: S(0, 16), bob: S(0, 4),
     };
     // Higher up the spine = softer = more follow-through.
     this.nodes = Array.from({ length: NS }, (_, i) => new Jiggle3(lerp(220, 70, i / SEGS), 0.32));
@@ -610,6 +616,9 @@ export class JelloBlob {
     t.protraction.target = s.protraction; t.elevL.target = s.elevL; t.elevR.target = s.elevR;
     t.health.target = s.wellbeing;
     t.presence.target = s.confidence > 0.5 ? 1 : 0;
+    t.sustain.target = clamp(s.sustain ?? 1, 0, 1);
+    t.gray.target = clamp(s.gray ?? 0, 0, 1);
+    t.bob.target = clamp(s.bob ?? 0, 0, 1);
   }
 
   // Rewards for how long a posture has lasted, each 0..1 (eased in and out over a few seconds).
@@ -659,6 +668,9 @@ export class JelloBlob {
     this.controls.update();
     this.#setPixel(this.camera, this.renderer.domElement.height);
     this.renderer.render(this.scene, this.camera);
+    // Gray (setTarget): the whole picture, sprouts and sweat included, fades toward its luminance.
+    const g = clamp(this.s.gray.x, 0, 1), f = g > 0.01 ? `grayscale(${g.toFixed(2)})` : "";
+    if (f !== this._filter) this.renderer.domElement.style.filter = this._filter = f;
   }
 
   // The shader writes depth with uProj and sizes its edge blur by uPix, so both follow the drawing camera.
@@ -701,11 +713,12 @@ export class JelloBlob {
   #solve(time, h = 0) {
     const v = Object.fromEntries(Object.entries(this.s).map(([k, sp]) => [k, sp.x]));
     const u = this.u, { a: tmp, b: dir, Y } = this._t;
-    const wilt = 1 - smooth(0.25, 0.78, v.health);
+    const sustain = clamp(v.sustain, 0, 1);
+    const wilt = (1 - smooth(0.25, 0.78, v.health)) * sustain;   // shows only as much as poor posture has lasted
     const lean = v.lateral, curl = v.trunk, head = v.head, A = Math.abs(lean);
     const presence = clamp(v.presence, 0, 1);
     const awake = smooth(0.2, 0.8, presence);
-    const joy = clamp(v.joy, 0, 1), distress = clamp(v.distress, 0, 1);
+    const bob = clamp(v.bob, 0, 1), joy = Math.max(clamp(v.joy, 0, 1), bob), distress = clamp(v.distress, 0, 1);
 
     // ---- shoulders -> droplets (computed first: they take volume away from the body) ----
     const tensionSide = side => clamp(Math.max(v.protraction, side > 0 ? v.elevR : v.elevL) + 0.3 * smooth(0.5, 1, wilt), 0, 1);
@@ -753,7 +766,8 @@ export class JelloBlob {
     const topDir = this._t.c.copy(dir);
     // Float: put the centre of mass (volume-weighted) at the hover point, which bobs and sinks as it wilts or sleeps.
     const hover = HOVER - 0.4 * wilt - 0.15 * (1 - presence) + 0.07 * Math.sin(time * 1.3) * lerp(0.4, 1, awake)
-      + 0.08 * joy * Math.abs(Math.sin(time * 2.6));   // happy little hops
+      + 0.08 * joy * Math.abs(Math.sin(time * 2.6))   // happy little hops
+      + 0.2 * bob * Math.abs(Math.sin(time * 2.2));    // a movement break: bigger, steady bobbing
     let wsum = 0; tmp.set(0, 0, 0);
     for (let k = 0; k < NS; k++) { const w = rad[k] ** 3; tmp.addScaledVector(N[k].target, w); wsum += w; }
     tmp.multiplyScalar(-1 / wsum).add(dir.set(0, hover, 0));
@@ -809,7 +823,7 @@ export class JelloBlob {
     let total = 0, peak = 0;
     for (const [c, w] of weights) { mix.r += c.r * w; mix.g += c.g * w; mix.b += c.b * w; total += w; peak = Math.max(peak, w); }
     base.copy(C.calm);
-    if (total > 1e-3) base.lerp(mix.multiplyScalar(1 / total), smooth(0, 0.7, peak));
+    if (total > 1e-3) base.lerp(mix.multiplyScalar(1 / total), smooth(0, 0.7, peak) * sustain);
     base.lerp(C.murky, wilt * 0.6);   // keeps a hint of its state colour so it reads as unwell, not as a stone
     for (let i = 0; i < NS; i++) {
       const s = i / SEGS;   // deeper at the bottom, lighter at the top; the pooled bulb gets deeper still
@@ -853,7 +867,7 @@ export class JelloBlob {
     const ph = time % 3.7, blink = ph < 0.14 ? Math.abs(ph - 0.07) / 0.07 : 1;
     u.uEye.value = awake * lerp(1, 0.45, wilt) * blink * (1 - 0.3 * distress);
     const strain = Math.max(Math.abs(curl), head, A * 0.8, tension);
-    u.uSmile.value = clamp(clamp(1 - 1.7 * strain - 1.6 * wilt, -1, 1) + 0.9 * joy - 1.5 * distress, -1.5, 1.9);
+    u.uSmile.value = clamp(clamp(1 - 1.7 * strain * sustain - 1.6 * wilt, -1, 1) + 0.9 * joy - 1.5 * distress, -1.5, 1.9);
     u.uBlush.value = (1 - wilt) * (1 - 0.5 * tension) * awake * (1 + 0.6 * joy);
 
     // 3D features: find where each one meets the body surface (march along the face direction), then place it there.

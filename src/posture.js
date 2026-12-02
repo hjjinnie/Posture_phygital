@@ -4,16 +4,21 @@
 // and image y points down. All distances are normalised by shoulder width so the
 // numbers don't change when you sit closer to or further from the camera.
 
-const EAR_L = 7, EAR_R = 8, SH_L = 11, SH_R = 12, WR_L = 15, WR_R = 16;
+const NOSE = 0, EAR_L = 7, EAR_R = 8, SH_L = 11, SH_R = 12, WR_L = 15, WR_R = 16, HIP_L = 23, HIP_R = 24;
 const DEG = 180 / Math.PI;
 
 export function extractFeatures(lm, world, W, H) {
   const P = i => ({ x: (1 - lm[i].x) * W, y: lm[i].y * H, v: lm[i].visibility ?? 1 });
   const lE = P(EAR_L), rE = P(EAR_R), lS = P(SH_L), rS = P(SH_R), lW = P(WR_L), rW = P(WR_R);
+  const n = P(NOSE), lH = P(HIP_L), rH = P(HIP_R);
   const wl = world[SH_L], wr = world[SH_R];
+  const S = Math.hypot(rS.x - lS.x, rS.y - lS.y);
   return {
+    // Ears and shoulders only, as before the reading checks (pipeline.js): re-scoring an older recording gives the same
+    // numbers. The reading checks also use the nose (confAll).
     conf: Math.min(lE.v, rE.v, lS.v, rS.v),
-    S: Math.hypot(rS.x - lS.x, rS.y - lS.y),           // shoulder width, px
+    confAll: Math.min(lE.v, rE.v, lS.v, rS.v, n.v),
+    S,                                                   // shoulder width, px
     E: Math.hypot(rE.x - lE.x, rE.y - lE.y),           // ear-to-ear, px (head scale)
     shX: (lS.x + rS.x) / 2, shY: (lS.y + rS.y) / 2,
     earX: (lE.x + rE.x) / 2, earY: (lE.y + rE.y) / 2,
@@ -25,6 +30,13 @@ export function extractFeatures(lm, world, W, H) {
     Sw: Math.hypot(wr.x - wl.x, wr.y - wl.y, wr.z - wl.z),   // 3D shoulder width, m
     // Wrists (px, with visibility): only used to recognise stretching and reaching, never scored.
     wrLX: lW.x, wrLY: lW.y, wrLV: lW.v, wrRX: rW.x, wrRY: rW.y, wrRV: rW.v,
+    // Reading checks (pipeline.js): what each landmark's visibility is, where the person sits in the frame, and which way
+    // they face (nose left or right of the shoulder midpoint, as a share of shoulder width). Never scored.
+    noseX: n.x, noseY: n.y, noseV: n.v, earLV: lE.v, earRV: rE.v, shLV: lS.v, shRV: rS.v,
+    noseOff: (n.x - (lS.x + rS.x) / 2) / Math.max(S, 1e-6),
+    W, H,
+    // Hips (px, with visibility): on a laptop camera they come into view when someone stands up (breaks.js).
+    hipLX: lH.x, hipLY: lH.y, hipLV: lH.v, hipRX: rH.x, hipRY: rH.y, hipRV: rH.v,
   };
 }
 
@@ -108,6 +120,7 @@ export function scorePosture(f, base) {
   const bad = Object.entries(WEIGHTS).reduce((s, [k, w]) => s + w * sev[k], 0);
   return {
     raw, sev,
+    dims: { trunk, head, lateral, protraction, elevL, elevR },   // before the tolerances (breaks.js: seated stretches)
     score: 1 - bad,
     trunk: Math.sign(trunk) * sev.trunk,           // signed severity
     lateral: Math.sign(lateral) * sev.lateral,     // signed severity

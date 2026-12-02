@@ -62,25 +62,43 @@ cleared from the address bar, so a reload starts on the jello blob with the Webc
 `?mainfps=30` (this window's frame rate while streaming), `?flip=none|v|h|both` (stream orientation), `?zoom=1.5` (a fixed framing for the external screen instead of the automatic one).
 `bench.html` benchmarks the three models on the test photos.
 
-## Companion (floating blob)
+## Companion (floating EMA)
 
-https://posture-buddy.pages.dev/chrome (locally `chrome.html`) keeps the jello blob in a small window that stays above
-every other app while you work (Chrome's Document Picture-in-Picture, Chrome or Edge 116+), with the posture score under
-it. Drag it by its title bar; keep the companion tab open (it runs the camera). **Start camera → Calibrate → participant
-ID → Active/Passive → Start session**; the blob floats as the session starts.
+https://posture-buddy.pages.dev/chrome (locally `chrome.html`) keeps EMA, the jello blob, in a small window that stays
+above every other app while you work (Chrome's Document Picture-in-Picture, Chrome or Edge 116+). Drag it by its title
+bar; keep the companion tab open (it runs the camera). **Start camera → Calibrate → Start session**; EMA floats as the
+session starts. Without `?study=2`, the researcher also sets the participant ID, Active/Passive and the reminder interval
+(15–60 min), and the active floating window shows the posture score.
 
-- **Active:** the blob mirrors posture. A score above 90 for 5 minutes makes it happier (bigger smile, hops,
-  growing until 15 minutes); below 75 for 5 minutes makes it distressed (frown, shiver, sweat). A dip of up to
-  20 s doesn't break a run. **Passive:** the blob is alive but doesn't react, and no score is shown.
-- **Movement breaks** every N minutes (25 by default, 0 = off): the blob circles and asks to move. **Start break**
-  counts down 30 seconds while the blob circles along; or **Snooze** (5 min). A break is asked for at most 3 times, the
-  third offering **Skip**.
-- Each session saves `companion_<date-time>_<mode>.jsonl` to the participant's study files: events (breaks, rewards,
-  recalibration) and one row a second with the study fields and the live score, plus a `.summary.json` beside it,
-  rewritten every minute. The dashboard's **Companion sessions** section lists every session from these (length, time in
-  view, mean score, share of time ≥ 90 and < 75, minutes of happy and distressed blob, break reminders, breaks taken,
-  snoozes and skips, running or ended), and a click shows the score per minute with the breaks taken.
-- Testing: `?src=front-man&autocal=1` (test photo), `?rewardmin=0.2&snoozemin=0.2&breaksec=5` (short timings), `?save=local`.
+- **Active:** EMA mirrors posture in real time, but its face, state colour and wilt change only once poor posture
+  (score below 75) has lasted 15 s, easing in over 10 s; good posture brings them back within ~3 s (under 10 s of good
+  posture pauses the poor-posture timer, 10 s resets it; stretching, reaching, moving and paused readings freeze it).
+  A score above 90 for 5 minutes makes it happier (bigger smile, hops, growing until 15 minutes); below 75 for 5
+  minutes, distressed (frown, shiver, sweat). **Passive:** EMA is alive but never reacts to posture; everything is
+  still measured and recorded.
+- **Reading checks (both modes):** when the camera can't read posture reliably (nobody in view, view obstructed, out of
+  frame, too close or too far, turned away), nothing is scored or counted. After 2.5 s EMA fades to gray in a neutral
+  pose and says why ("Paused. Face Screen"), dims after 5 s when nobody is in view, and asks to recalibrate after 5
+  minutes. The rules are in `src/pipeline.js` (`SETTINGS.reading`); recordings made before them re-score unchanged.
+- **Movement breaks:** the camera detects them (`src/breaks.js`): out of view, standing, moving, arm or seated
+  stretches, or a mix, for about 30 s. Active sessions get reminders at the interval (from the session start or the
+  last break), each shown for a minute while EMA circles the window; reminder 2 comes interval ÷ 4 after reminder 1,
+  reminder 3 interval ÷ 8 after reminder 2, then the cycle restarts. EMA bobs during a break, then says "Nice break!".
+- **Study 2** (`/chrome?study=2`; the team's tests: `/chrome?study=2&test=1`): the server assigns each tester a number at
+  their first session (P01, P02…, saved as `s2-P01`; tests: `test1`…), kept in the browser ("I already have a participant
+  number" re-enters it). Odd numbers are active, even passive. Breaks every 25 min, no score, and the floating window has
+  three buttons (session, recalibrate, camera). Progress toward 2 hours of use (camera on, someone in view) shows on the
+  page; at 2 hours, or from 7 December 2026, a pop-up links the questionnaire with the number pre-filled. When it was shown
+  and opened is saved in the participant's `study2.json`.
+- Each session saves `companion_<date-time>_<mode>.jsonl` to the participant's study files: events (reading pauses,
+  breaks, reminders, rewards, calibration, camera) and one row a second (study fields with the reading state, the live
+  score, blank while paused, rewards, sustained-poor feedback, breaks), plus a `.summary.json` beside it, rewritten every
+  minute. The dashboard's **Companion sessions** section lists every session from these (time in view and paused, mean
+  score, share ≥ 90 and < 75, happy and distressed minutes, reminders, breaks, prompted / unprompted, median time from
+  reminder to break), and a click shows the score per minute with reminders and breaks marked.
+- Testing: `?src=front-man&autocal=1` (test photo), `?save=local` (saves to `data/` via `serve.py`, which also counts
+  Study 2 numbers locally), `?rewardmin=0.2&sustainsec=5&intervalmin=1&remindersec=10&breakscale=0.2` (short timings),
+  with `test=1`: `?mode=active|passive`.
 
 ## Hosted version
 

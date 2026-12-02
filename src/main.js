@@ -647,7 +647,8 @@ async function startSession() {
     Object.assign(study, { pid, session, order, condition, phase: "check", logStart: performance.now(), note: "" });
     study.rec = new Recorder(pid, `session${session}.jsonl`);
     await study.rec.open({ participant: pid, session, order, condition, startedAt: new Date().toISOString(),
-      W: overlay.width, H: overlay.height, source: app.srcName, model: engine.model, settings: SETTINGS, study: STUDY });
+      W: overlay.width, H: overlay.height, source: app.srcName, model: engine.model, settings: SETTINGS, study: STUDY,
+      readingChecks: SETTINGS.readingChecks });   // re-scoring applies the reading checks only to recordings made with them
   } catch (e) {
     study.phase = "idle";
     return studyError(`Can't save study data (${e.message}).`);
