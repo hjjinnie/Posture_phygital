@@ -56,7 +56,12 @@ const bytesOf = name => colourBytes(name, VISUALS[name]?.colours === "meta" ? me
 
 // ---- visuals (only the selected one exists; switching frees the other's GPU context) ----
 let visual = null, target = { ...NEUTRAL, wellbeing: SETTINGS.startHealth, confidence: 0 };
-function setTarget(s) { target = s; visual?.setTarget(s); if (display) display.state = s; }
+function setTarget(s) { target = s; visual?.setTarget(s); grayEma(s.gray || 0); if (display) display.state = s; }
+// Gray (a long paused reading): the jello blob fades itself (setTarget's gray); the EMA visuals' canvases fade by CSS.
+function grayEma(g) {
+  const f = g > 0.01 ? `grayscale(${+g.toFixed(2)})` : "";
+  for (const c of [visual?.glCanvas, visual?.pcCanvas]) if (c && c.style.filter !== f) { c.style.transition = "filter 0.8s"; c.style.filter = f; }
+}
 $("visual").innerHTML = Object.entries(VISUALS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 async function setVisual(name) {
   name = RETIRED_VISUALS[name] ?? name;   // e.g. the removed branching dandelion: the single dandelion
@@ -145,7 +150,7 @@ function renderPanel() {
   const paused = on ? !$("simPresent").checked : !!p && !p.liveSeen;
   $("health").textContent = health == null ? "–" : Math.round(health * 100);
   $("health").classList.toggle("paused", paused);
-  $("healthNote").textContent = paused ? "paused" : "";
+  $("healthNote").textContent = paused ? "paused" + (on ? "" : ` · ${PAUSE_WHY[p.reading] || "settling back"}`) : "";
   $("holdStatus").textContent = on ? "simulator · drag the sliders" : p ? `study model: ${p.statusText}` : "";
 }
 
@@ -153,7 +158,27 @@ function renderPanel() {
 function updateTarget() {
   if (simOn()) return setTarget(simTarget());
   if (studyMode() === "passive") return setTarget(PASSIVE);
-  setTarget(app.pipeline ? app.pipeline.liveTarget() : { ...NEUTRAL, wellbeing: SETTINGS.startHealth, confidence: app.seen ? 1 : 0 });
+  setTarget(app.pipeline ? liveTarget(performance.now() / 1000) : { ...NEUTRAL, wellbeing: SETTINGS.startHealth, confidence: app.seen ? 1 : 0 });
+}
+
+// Paused readings (pipeline.js reading checks: nothing is scored) keep the visual continuous. While the person is
+// still there (reaching for something, turning, leaning in, a hand in the way, or the settle after it) the visual
+// holds the last posture with its eyes open; a pause longer than PAUSE.cueS fades it part way to gray, so it still
+// shows. Only nobody in view (or stood up) for PAUSE.awayS puts it to sleep, gradually over PAUSE.sleepS (the blob's
+// eyes half shut first). Health stays frozen throughout (pipeline.js), as before.
+const PAUSE = { cueS: 5, cueGray: 0.6, awayS: 5, sleepS: 4 };
+// Why the reading is paused (pipeline.js reading states), next to "paused" in the score panel.
+const PAUSE_WHY = { absent: "out of view", stood_up: "stood up", low_confidence: "view blocked", out_of_frame: "out of frame",
+  distance: "too close or too far", turned_away: "turned away" };
+const pause = { since: null, awaySince: null };
+function liveTarget(now) {
+  const p = app.pipeline, t = p.liveTarget();
+  if (p.liveSeen) { pause.since = pause.awaySince = null; return t; }
+  const away = p.reading === "absent" || p.reading === "stood_up" || p.why === "absent";
+  pause.since ??= now;
+  pause.awaySince = away ? pause.awaySince ?? now : null;
+  const asleep = pause.awaySince == null ? 0 : Math.min(Math.max((now - pause.awaySince - PAUSE.awayS) / PAUSE.sleepS, 0), 1);
+  return { ...t, confidence: p.live ? 1 - asleep : 0, gray: p.live && now - pause.since >= PAUSE.cueS ? PAUSE.cueGray : 0 };
 }
 
 // ---- Simulator (for the team): drive the visual with the sliders, and run desk time and health faster ----

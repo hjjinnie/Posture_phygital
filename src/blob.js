@@ -615,7 +615,7 @@ export class JelloBlob {
     t.shoulderTilt.target = clamp(s.shoulderTilt, -20, 20);
     t.protraction.target = s.protraction; t.elevL.target = s.elevL; t.elevR.target = s.elevR;
     t.health.target = s.wellbeing;
-    t.presence.target = s.confidence > 0.5 ? 1 : 0;
+    t.presence.target = Math.min(Math.max(s.confidence ?? 0, 0), 1);   // 0 or 1, in between while falling asleep (main.js)
     t.sustain.target = clamp(s.sustain ?? 1, 0, 1);
     t.gray.target = clamp(s.gray ?? 0, 0, 1);
     t.bob.target = clamp(s.bob ?? 0, 0, 1);
