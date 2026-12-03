@@ -150,7 +150,8 @@ function renderPanel() {
   const paused = on ? !$("simPresent").checked : !!p && !p.liveSeen;
   $("health").textContent = health == null ? "–" : Math.round(health * 100);
   $("health").classList.toggle("paused", paused);
-  $("healthNote").textContent = paused ? "paused" + (on ? "" : ` · ${PAUSE_WHY[p.reading] || "settling back"}`) : "";
+  const why = p?.reading === "absent" && app.someone ? "head and shoulders not visible" : PAUSE_WHY[p?.reading] || "settling back";
+  $("healthNote").textContent = paused ? "paused" + (on ? "" : ` · ${why}`) : "";
   $("holdStatus").textContent = on ? "simulator · drag the sliders" : p ? `study model: ${p.statusText}` : "";
 }
 
@@ -158,27 +159,32 @@ function renderPanel() {
 function updateTarget() {
   if (simOn()) return setTarget(simTarget());
   if (studyMode() === "passive") return setTarget(PASSIVE);
-  setTarget(app.pipeline ? liveTarget(performance.now() / 1000) : { ...NEUTRAL, wellbeing: SETTINGS.startHealth, confidence: app.seen ? 1 : 0 });
+  const now = performance.now() / 1000;
+  setTarget(app.pipeline ? liveTarget(now) : { ...NEUTRAL, wellbeing: SETTINGS.startHealth, confidence: awake(now) });
 }
 
-// Paused readings (pipeline.js reading checks: nothing is scored) keep the visual continuous. While the person is
-// still there (reaching for something, turning, leaning in, a hand in the way, or the settle after it) the visual
-// holds the last posture with its eyes open; a pause longer than PAUSE.cueS fades it part way to gray, so it still
-// shows. Only nobody in view (or stood up) for PAUSE.awayS puts it to sleep, gradually over PAUSE.sleepS (the blob's
-// eyes half shut first). Health stays frozen throughout (pipeline.js), as before.
+// Paused readings (pipeline.js reading checks: nothing is scored) keep the visual continuous. Whatever paused it
+// (stretching or reaching, turning or looking away, leaning in, standing up, a hand in the way, head and shoulders out
+// of frame, or the settle after it) the visual holds the last posture with its eyes open; a pause longer than
+// PAUSE.cueS fades it part way to gray, so it still shows. Its "nobody in view" look (asleep, dimmed) comes only when
+// nobody is in the camera at all (app.someone: no person found, or every landmark faint) for PAUSE.awayS, gradually
+// over PAUSE.sleepS (the blob's eyes half shut first). Scoring and health stay paused throughout (pipeline.js).
 const PAUSE = { cueS: 5, cueGray: 0.6, awayS: 5, sleepS: 4 };
 // Why the reading is paused (pipeline.js reading states), next to "paused" in the score panel.
 const PAUSE_WHY = { absent: "out of view", stood_up: "stood up", low_confidence: "view blocked", out_of_frame: "out of frame",
   distance: "too close or too far", turned_away: "turned away" };
-const pause = { since: null, awaySince: null };
+const pause = { since: null, nobodySince: null };
+// 1 while anyone is in the camera; with nobody there for PAUSE.awayS, down to 0 (asleep) over PAUSE.sleepS
+function awake(now) {
+  if (app.someone) { pause.nobodySince = null; return 1; }
+  pause.nobodySince ??= now;
+  return 1 - Math.min(Math.max((now - pause.nobodySince - PAUSE.awayS) / PAUSE.sleepS, 0), 1);
+}
 function liveTarget(now) {
-  const p = app.pipeline, t = p.liveTarget();
-  if (p.liveSeen) { pause.since = pause.awaySince = null; return t; }
-  const away = p.reading === "absent" || p.reading === "stood_up" || p.why === "absent";
+  const p = app.pipeline, t = { ...p.liveTarget(), confidence: awake(now) };
+  if (p.liveSeen) { pause.since = null; return t; }
   pause.since ??= now;
-  pause.awaySince = away ? pause.awaySince ?? now : null;
-  const asleep = pause.awaySince == null ? 0 : Math.min(Math.max((now - pause.awaySince - PAUSE.awayS) / PAUSE.sleepS, 0), 1);
-  return { ...t, confidence: p.live ? 1 - asleep : 0, gray: p.live && now - pause.since >= PAUSE.cueS ? PAUSE.cueGray : 0 };
+  return { ...t, gray: p.live && now - pause.since >= PAUSE.cueS ? PAUSE.cueGray : 0 };
 }
 
 // ---- Simulator (for the team): drive the visual with the sliders, and run desk time and health faster ----
@@ -292,7 +298,7 @@ function setCamButton(on) {
 function stopSource() {
   if (inStudy()) return banner("End the study session before turning the camera off.", 4000);
   if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
-  app.source = null; app.srcName = null; app.pipeline = null; app.seen = false; app.calib = null;
+  app.source = null; app.srcName = null; app.pipeline = null; app.seen = app.someone = false; app.calib = null;
   octx.clearRect(0, 0, overlay.width, overlay.height);
   $("viewfinder").classList.remove("on");
   calBusy = false; clearTimeout(calTimer);
@@ -409,6 +415,7 @@ async function infer() {
     if (app.calib && raw.conf > 0.6 && now >= app.calib.from) app.calib.frames.push(raw);
   } else app.warmUntil = now + WARMUP_MS;
   app.seen = !!raw && raw.conf >= SETTINGS.minConfidence;
+  app.someone = !!r && r.lm.some(l => (l.visibility ?? 1) >= SETTINGS.reading.goneVis);   // anyone in the camera at all
   if (app.calib && now > app.calib.until) finishCalibration();
   app.pipeline?.push(now / 1000, raw);
   updateTarget();

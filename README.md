@@ -37,10 +37,10 @@ Pick a visual from the **Visual** dropdown: **EMA: Jello Blob** (the default, an
 **EMA: Liquid Metaball**, **EMA: Particle Metaball** or **EMA: Dandelion**; the external screen follows the choice.
 
 When the camera can't read posture reliably (the reading checks, see **Companion** below), nothing is scored and the
-score panel says why ("paused · turned away"), but the visual carries on: while you're still there (reaching for
-something, turning, leaning in) it holds your last posture with its eyes open, and fades part way to gray after 5 s;
-only nobody in view (or standing up) for 5 s puts it to sleep, gradually over 4 s. The timings are `PAUSE` in
-`src/main.js`.
+score panel says why ("paused · turned away"), but the visual carries on: whatever paused it (reaching or stretching,
+turning or looking away, leaning in, standing up, a hand in the way) it holds your last posture with its eyes open,
+and fades part way to gray after 5 s. Its "nobody in view" look (asleep, dimmed) comes only when nobody is in the
+camera at all for 5 s, gradually over 4 s. The timings are `PAUSE` in `src/main.js`.
 
 **Colours** (under Visual; hidden for the dandelion, which keeps its own colours) sets the colours of the visual on
 screen; each visual keeps its own, ↺ resets only those, and they're remembered and sent to the Pi over Bluetooth.
