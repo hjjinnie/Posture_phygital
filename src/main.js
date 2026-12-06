@@ -803,7 +803,7 @@ $("studyKey").onchange = () => { store("study.key", $("studyKey").value.trim());
 $("studyKeyLink").onclick = async () => {
   const key = $("studyKey").value.trim();
   if (!key) return studyError("Enter the study key first.");
-  const copied = await copyShareLink(location.pathname.replace(/[^/]*$/, ""), key);
+  const copied = await copyShareLink(location.pathname, key);
   studyNote(copied ? "Link with the study key copied. Share it privately: anyone with it can record and change study data." : "");
 };
 $("studyKeyShow").onclick = () => {

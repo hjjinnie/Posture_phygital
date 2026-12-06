@@ -56,9 +56,9 @@ const auth = () => cloud() ? { "X-Study-Key": STORAGE.key } : {};
 function failure(r, what) {
   const here = location.origin.startsWith("http") ? location.origin : "a file opened directly";
   if (r.status === 401) return new Error("the study key doesn't match the one set in Cloudflare (capitals and extra spaces don't matter, so check the letters and words; press Show to see what's typed)");
-  if (r.status === 403) return new Error(`this address (${here}) isn't allowed to use study storage: open https://posture-buddy.pages.dev, or the local app at http://localhost:8785`);
-  if (r.status === 503) return new Error("cloud storage isn't set up on this copy of the site: open https://posture-buddy.pages.dev");
-  if (r.status === 404 || r.status === 405 || r.status === 501) return new Error(`there's no study storage at ${STORAGE.api || here}: open https://posture-buddy.pages.dev, or the local app at http://localhost:8785`);
+  if (r.status === 403) return new Error(`this address (${here}) isn't allowed to use study storage: open https://posture-buddy.pages.dev/app, or the local app at http://localhost:8785`);
+  if (r.status === 503) return new Error("cloud storage isn't set up on this copy of the site: open https://posture-buddy.pages.dev/app");
+  if (r.status === 404 || r.status === 405 || r.status === 501) return new Error(`there's no study storage at ${STORAGE.api || here}: open https://posture-buddy.pages.dev/app, or the local app at http://localhost:8785`);
   return new Error(`${what}: the server answered HTTP ${r.status}`);
 }
 // A fetch that never got an answer: blocked network, offline, or a key with characters browsers can't send.

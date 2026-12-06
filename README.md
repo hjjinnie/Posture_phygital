@@ -6,6 +6,14 @@ picture can stream to a Raspberry Pi's HDMI screen (or a small ESP32-S3 LCD).
 
 ![The app running on a test photo, with the jello blob selected](docs/app.jpg)
 
+**Pages** (https://posture-buddy.pages.dev, or locally from `serve.py`):
+- `/` (`index.html`): the EMA landing page: the jello blob live, acting out postures, the other visuals (liquid and
+  particle metaball, dandelion) animated the same way, and **Get started here**, which opens the app. Any address with
+  settings in it (`/?display=pi`, a study-key link) goes on to the app.
+- `/app` (`app.html`): the research app below (all visuals, calibration, study sessions, the Pi and ESP32 screens).
+- `/chrome` (`chrome.html`): the companion, EMA floating above other windows (Study 2: `/chrome?study=2`).
+- `/dashboard` (`dashboard.html`): the study dashboard.
+
 | EMA: Liquid Metaball | EMA: Dandelion | EMA: Jello Blob |
 |---|---|---|
 | ![EMA liquid metaball in six posture states](docs/ema-liquid-states.jpg) | ![EMA dandelion in six posture states](docs/ema-dandelion-states.jpg) | ![Jello blob in six posture states](docs/blob-states.jpg) |
@@ -30,7 +38,7 @@ python3 serve.py
 
 (`serve.py` is `python3 -m http.server 8785` that tells the browser to recheck files on each load, so edits show up.)
 
-Open http://localhost:8785, press **Start camera**, sit tall, and press **Calibrate**.
+Open http://localhost:8785/app.html, press **Start camera**, sit tall, and press **Calibrate**.
 Camera frames stay in the browser. The MediaPipe library does send usage metrics to Google (see its README).
 
 Pick a visual from the **Visual** dropdown: **EMA: Jello Blob** (the default, and what every reload starts on),
@@ -109,7 +117,7 @@ session starts. Without `?study=2`, the researcher also sets the participant ID,
 
 ## Hosted version
 
-https://posture-buddy.pages.dev (Cloudflare Pages, free plan) runs the visuals, live posture tracking and study sessions
+https://posture-buddy.pages.dev/app (Cloudflare Pages, free plan) runs the visuals, live posture tracking and study sessions
 in Chrome with no setup. Study recordings are saved to Cloudflare (a D1 database, `posture-study`), protected by a
 **study key**. The Raspberry Pi screen still needs the local app (`python3 serve.py`), because browsers block an https
 page from reaching the Pi's local address; the local app can save study data to Cloudflare too.
