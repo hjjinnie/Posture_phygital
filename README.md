@@ -92,7 +92,8 @@ session starts. Without `?study=2`, the researcher also sets the participant ID,
   reminder 3 interval ÷ 8 after reminder 2, then the cycle restarts. EMA bobs during a break, then says "Nice break!".
 - **Study 2** (`/chrome?study=2`; the team's tests: `/chrome?study=2&test=1`): the server assigns each tester a number at
   their first session (P01, P02…, saved as `s2-P01`; tests: `test1`…), kept in the browser ("I already have a participant
-  number" re-enters it). Odd numbers are active, even passive. Breaks every 25 min, no score, and the floating window has
+  number" re-enters it). New participants are active; P01–P13, who signed up while the groups alternated, keep theirs
+  (odd active, even passive). Breaks every 25 min, no score, and the floating window has
   three buttons (session, recalibrate, camera). Progress toward 2 hours of use (camera on, someone in view) shows on the
   page; at 2 hours, or from 7 December 2026, a pop-up links the questionnaire with the number pre-filled. When it was shown
   and opened is saved in the participant's `study2.json`.

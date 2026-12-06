@@ -437,7 +437,9 @@ const GOAL_S = 2 * 3600;
 const MIN_RATE_S = 15 * 60;   // breaks per hour only once a participant has this much use, so a few minutes can't skew it
 const s2 = { all: [], set: "participants", sel: null };
 const numberOf = pid => pid.replace(/^s2-/, "");
-const groupOfNumber = n => (parseInt(n.replace(/\D/g, ""), 10) || 0) % 2 ? "active" : "passive";
+// A participant's group before any session says so (as companion.js groupFor): new participants are active; P01-P13,
+// who signed up while the groups alternated, odd active and even passive; test numbers active.
+const groupOfNumber = n => { const k = parseInt(n.replace(/\D/g, ""), 10) || 0; return !/^test/.test(n) && k <= 13 && k % 2 === 0 ? "passive" : "active"; };
 const median = a => { if (!a.length) return null; const v = [...a].sort((x, y) => x - y), m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
 const meanOf = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 const day = iso => iso ? new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" }) : "–";

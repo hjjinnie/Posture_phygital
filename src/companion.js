@@ -18,7 +18,8 @@
 //            interval / 8 after reminder 2; then the cycle starts again. During a break EMA bobs; after it, "Nice break!".
 //
 // Study 2 (?study=2): the server assigns each tester a number (P01, P02... saved as s2-P01; ?test=1: test1, test2...,
-// saved as s2-test1) that sets their group (odd active, even passive) and stays with this browser. Breaks every 25 min.
+// saved as s2-test1) that stays with this browser. New participants are active; P01-P13, who signed up while the groups
+// alternated, keep theirs (odd active, even passive). Breaks every 25 min.
 // The floating window has no score and three buttons: session, recalibrate, camera. After 2 h of use (camera on and
 // someone in view), or from 7 December 2026, a pop-up asks them to fill in the questionnaire.
 //
@@ -513,8 +514,15 @@ function saveSummary() {
 }
 const stamp = () => new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 const intervalMin = () => INTERVAL_OVERRIDE ?? (STUDY2 ? 25 : Math.min(60, Math.max(15, Math.round(+$("breakMin").value || 25))));
-// Study 2: odd numbers active, even passive (?mode= overrides for the team's test numbers).
-const groupFor = number => TEST && ["active", "passive"].includes(q.get("mode")) ? q.get("mode") : (parseInt(number.replace(/\D/g, ""), 10) || 0) % 2 === 1 ? "active" : "passive";
+// Study 2 groups: every new participant is active (from 5 December 2026). The participants who signed up while the
+// groups alternated, P01 to P13, keep theirs (odd active, even passive), so a returning tester never changes group.
+// Test numbers are active; ?mode=active|passive picks one for testing.
+const ALTERNATED_UP_TO = 13;
+const groupFor = number => {
+  if (TEST) return ["active", "passive"].includes(q.get("mode")) ? q.get("mode") : "active";
+  const n = parseInt(number.replace(/\D/g, ""), 10) || 0;
+  return n <= ALTERNATED_UP_TO && n % 2 === 0 ? "passive" : "active";
+};
 
 async function startSession() {
   if (session.on) return;
