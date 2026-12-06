@@ -4,10 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EMA · Get started</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
+} }
+</script>
 <style>
 /* The landing page's Create account and Log in buttons lead here: a click-through preview of the planned EMA product
    flow (from the "EMA user flow mock" design): log in, create an account, onboarding, set-up, a session, and the
    dashboard (home, social, your settings). Nothing typed here is saved or sent.
+   The dashboard's "EMA right now" card is live, as the app (/app): the camera, calibration, a session, the character
+   (the app's visuals) and the EMA device over Bluetooth (the Raspberry Pi or the ESP32 screen).
    VOICE: plain, calm, unbranded: a wireframe the engineer can click through.
    IDEA: a sign-up flow on paper: black ink, white page, one column.
    PICTURE: simple line drawings (device, posture, characters) in black.
@@ -80,7 +88,19 @@ textarea{min-height:88px}
 .card{border:1.5px solid var(--line);border-radius:12px;padding:20px}
 .card h3{margin-bottom:8px}
 .dgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.live{display:grid;grid-template-columns:minmax(0,200px) minmax(0,1fr);gap:24px;align-items:center}
+.live{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:24px;align-items:start}
+.emabox{position:relative;aspect-ratio:4/5;border-radius:12px;overflow:hidden;background:#12171c}
+.emabox>.host{position:absolute;inset:0}
+.emabox canvas{display:block}
+.emabox video{position:absolute;right:8px;bottom:8px;width:34%;aspect-ratio:4/3;object-fit:cover;transform:scaleX(-1);border-radius:6px;border:1.5px solid #fff;background:#000;display:none}
+.emabox video.on{display:block}
+.emabox .say{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:rgba(255,255,255,.92);color:var(--ink);border-radius:999px;padding:4px 12px;font-size:14px;font-weight:600;white-space:nowrap}
+.emabox .say:empty{display:none}
+.pick{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.pick button{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:14px;cursor:pointer;color:var(--ink)}
+.pick button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:#fff}
+select.sel{min-height:44px;border:1.5px solid #999;border-radius:8px;padding:0 10px;font:inherit;background:#fff;color:var(--ink)}
+.live h3.lbl{margin:18px 0 0;font-size:14px;color:var(--soft);font-weight:600}
 .toprow{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:16px}
 @media(max-width:900px){.toprow{grid-template-columns:minmax(0,1fr)}}
 .tabs{display:flex;gap:20px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:8px 0 28px}
@@ -292,12 +312,24 @@ footer nav{display:flex;gap:16px;flex-wrap:wrap}
   <div class="tabpanel" id="p-home" role="tabpanel">
     <div class="toprow">
     <div class="card live">
-      <div class="cam" id="dChar" style="margin:0" role="img" aria-label="Your EMA character right now"></div>
+      <div class="emabox" role="img" aria-label="Your EMA character right now, mirroring your posture">
+        <div class="host" id="dChar"></div>
+        <video id="dVideo" playsinline muted aria-label="Your camera, mirrored"></video>
+        <div class="say" id="dSay" aria-live="polite"></div>
+      </div>
       <div>
         <h2 style="margin-top:0">EMA right now</h2>
-        <p class="hint" id="dStatus" role="status"></p>
+        <p class="hint" id="dStatus" role="status">Camera off · Not calibrated yet · No session running</p>
         <div id="dScore" style="font-size:40px;font-weight:700;line-height:1.1;min-height:44px;margin:4px 0 16px"></div>
-        <div class="row"><button class="btn" id="dCam"></button><button class="btn" id="dCal">Calibrate</button><button class="btn pri" id="dSes"></button></div>
+        <div class="row"><button class="btn" id="dCam">Turn camera on</button><button class="btn" id="dCal" disabled>Calibrate</button><button class="btn pri" id="dSes" disabled>Start session</button></div>
+        <h3 class="lbl">Character</h3>
+        <div class="pick" id="dChars" role="group" aria-label="Character"></div>
+        <h3 class="lbl">Your EMA device</h3>
+        <div class="row" style="margin-top:6px">
+          <select class="sel" id="dDev" aria-label="Which EMA device"><option value="ble">Raspberry Pi screen (Bluetooth)</option><option value="esp32ble">ESP32 screen (Bluetooth)</option></select>
+          <button class="btn" id="dConn">Connect</button>
+        </div>
+        <p class="hint" id="dDevStatus" style="margin:8px 0 0">Not connected. Works in Chrome or Edge.</p>
       </div>
     </div>
     <div class="card"><h3>Streak</h3>
@@ -393,13 +425,14 @@ footer nav{display:flex;gap:16px;flex-wrap:wrap}
 
 <script>
 {
-const S={freq:25,char:'blob',score:'yes',pain:'',cal:''};
+const S=window.emaPrefs={freq:25,char:'blob',score:'yes',pain:'',cal:''};   // the live card (below) reads these
 const FLOW=[['account',0,'Your information'],['posture',1,'What good posture looks like'],['goals',2,'Your posture'],['breaks',3,'Movement breaks, character and score'],['device',4,'Put the device on your computer'],['camera',4,'Start camera'],['calibrate',4,'Calibrate'],['start',4,'Start session']];
 const GROUPS=['Create account','Good posture','Your posture','Customize','Connect EMA'];
 const C={
-  blob:['Jelly blob','<path d="M22 72C16 46 32 24 50 24s34 22 28 48c-3 10-53 10-56 0z" fill="none" stroke="#111" stroke-width="3"/><circle cx="42" cy="52" r="3"/><circle cx="58" cy="52" r="3"/><path d="M43 61q7 6 14 0" fill="none" stroke="#111" stroke-width="2.5" stroke-linecap="round"/>'],
-  liquid:['Meta ball','<circle cx="50" cy="58" r="20"/><circle cx="33" cy="40" r="12"/><circle cx="67" cy="38" r="10"/><circle cx="64" cy="76" r="9"/><circle cx="40" cy="58" r="12"/>'],
-  dandelion:['Dandelion',(()=>{let s='<path d="M50 92V48" stroke="#111" stroke-width="2.5"/>';for(let i=0;i<16;i++){const a=i/16*Math.PI*2,x=50+Math.cos(a)*24,y=36+Math.sin(a)*24;s+=`<path d="M50 36L${x.toFixed(1)} ${y.toFixed(1)}" stroke="#111" stroke-width="1.2"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2"/>`}return s+'<circle cx="50" cy="36" r="3"/>'})()]
+  blob:['Jello blob','<path d="M22 72C16 46 32 24 50 24s34 22 28 48c-3 10-53 10-56 0z" fill="none" stroke="#111" stroke-width="3"/><circle cx="42" cy="52" r="3"/><circle cx="58" cy="52" r="3"/><path d="M43 61q7 6 14 0" fill="none" stroke="#111" stroke-width="2.5" stroke-linecap="round"/>'],
+  'ema-liquid':['Liquid metaball','<circle cx="50" cy="58" r="20"/><circle cx="33" cy="40" r="12"/><circle cx="67" cy="38" r="10"/><circle cx="64" cy="76" r="9"/><circle cx="40" cy="58" r="12"/>'],
+  'ema-grain':['Particle metaball',(()=>{let s='';for(let i=0;i<70;i++){const a=i*2.399,r=Math.sqrt(i/70)*30,x=50+Math.cos(a)*r,y=52+Math.sin(a)*r*0.9;s+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2"/>`}return s})()],
+  'ema-dandelion':['Dandelion',(()=>{let s='<path d="M50 92V48" stroke="#111" stroke-width="2.5"/>';for(let i=0;i<16;i++){const a=i/16*Math.PI*2,x=50+Math.cos(a)*24,y=36+Math.sin(a)*24;s+=`<path d="M50 36L${x.toFixed(1)} ${y.toFixed(1)}" stroke="#111" stroke-width="1.2"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2"/>`}return s+'<circle cx="50" cy="36" r="3"/>'})()]
 };
 const svg=(k,lbl)=>`<svg viewBox="0 0 100 100" role="img" aria-label="${lbl||C[k][0]}"><g fill="#111">${C[k][1]}</g></svg>`;
 const $=id=>document.getElementById(id);
@@ -415,7 +448,7 @@ document.querySelectorAll('[data-cal]').forEach(b=>b.addEventListener('click',()
 
 // Characters
 $('chars').innerHTML=Object.keys(C).map(k=>`<label class="opt"><input type="radio" name="char" value="${k}" ${k===S.char?'checked':''}>${svg(k)}<b>${C[k][0]}</b></label>`).join('');
-$('chars').addEventListener('change',e=>{S.char=e.target.value;renderScore()});
+$('chars').addEventListener('change',e=>{S.char=e.target.value;renderScore();dispatchEvent(new Event('ema:char'))});
 
 // Score preview
 function renderScore(){
@@ -459,17 +492,9 @@ const D={
   week:{art:"This week's posture art",pct:79,ps:'Each day this week.',ph:[82,80,74,84,79,76,81],px:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],bs:'Average breaks per hour of EMA use this week. Bars show each day.',br:[1.2,1.0,0.8,1.3,1.1,0.7,0.9],rate:1.0,bx:['Mon','Tue','Wed','Thu','Fri','Sat','Sun']},
   month:{art:"This month's posture art",pct:78,ps:'Average for each of the last 4 weeks.',ph:[76,77,79,80],px:['Week 1','Week 2','Week 3','Week 4'],bs:'Average breaks per hour of EMA use this month. Bars show each week.',br:[0.8,0.9,0.9,1.0],rate:0.9,bx:['Week 1','Week 2','Week 3','Week 4']}
 };
-let range='day',dT;const L={cam:false,ses:false,cal:false,t:0};
+let range='day';
 const bars0=(vals,max,fmt,thr,labs=HRS)=>`<div class="bars" role="img" aria-label="${labs.map((h,i)=>h+': '+fmt(vals[i])).join(', ')}">${thr?`<i class="thr" style="bottom:${thr/max*100}%"></i>`:''}${vals.map((v,i)=>`<div class="${thr&&v<thr?'lo':''}" style="height:${v?Math.max(v/max*100,2):0}%" title="${labs[i]}: ${fmt(v)}"></div>`).join('')}</div><div class="blabels" aria-hidden="true">${labs.map(h=>`<span>${h}</span>`).join('')}</div>`;
 const bars=(vals,max,fmt,thr,ticks,labs)=>`<div class="chart"><div class="yax" aria-hidden="true">${ticks.map(v=>`<span style="bottom:${v/max*100}%">${v}</span>`).join('')}</div><div>${bars0(vals,max,fmt,thr,labs)}</div></div>`;
-function liveDraw(){
-  $('dChar').innerHTML=svg(S.char).replace('<svg ','<svg style="position:static;width:55%;height:auto" ');
-  const m=Math.floor(L.t/60),s=L.t%60;
-  $('dStatus').textContent=[L.cam?'Camera on':'Camera off',L.cal?'Calibrated':'Not calibrated yet',L.ses?`Session running ${m}:${String(s).padStart(2,'0')}`:'No session running'].join(' · ');
-  $('dScore').textContent=L.ses&&S.score==='yes'?`${80+Math.round(8+7*Math.sin(L.t/7))}% in range`:'';
-  $('dCam').textContent=L.cam?'Turn camera off':'Turn camera on';
-  $('dSes').textContent=L.ses?'End session':'Start session';
-}
 function renderDash(){
   const d=D[range];
   document.querySelectorAll('#range button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.r===range));
@@ -477,12 +502,8 @@ function renderDash(){
   $('art').innerHTML=range==='day'?`<div class="art" style="aspect-ratio:4/3">Today's posture art<br>(image coming)</div>`:`<div class="artgrid">${Array.from({length:range==='week'?7:30},(_,i)=>`<div class="art" style="aspect-ratio:1">${range==='week'?'MTWTFSS'[i]:i+1}</div>`).join('')}</div>`;
   $('pctN').textContent=d.pct+'%';$('pctSub').textContent=d.ps;$('pctBars').innerHTML=bars(d.ph,100,v=>v+'%',75,[0,75,100],d.px);
   $('brN').textContent=d.rate!=null?d.rate.toFixed(1)+' / hr':d.br.reduce((a,b)=>a+b,0);$('brSub').textContent=d.bs;{const m=Math.max(...d.br,1),st=m<=5?1:m<=10?2:5,top=Math.ceil(m/st)*st;$('brBars').innerHTML=bars(d.br,top,v=>d.rate!=null?v+' breaks per hour':v+(v===1?' break':' breaks'),0,Array.from({length:top/st+1},(_,i)=>i*st),d.bx)}
-  liveDraw();
 }
 document.querySelectorAll('#range button').forEach(b=>b.addEventListener('click',()=>{range=b.dataset.r;renderDash()}));
-$('dCam').addEventListener('click',()=>{L.cam=!L.cam;if(!L.cam&&L.ses){L.ses=false;clearInterval(dT)}liveDraw()});
-$('dCal').addEventListener('click',()=>{L.cam=true;L.cal=true;liveDraw()});
-$('dSes').addEventListener('click',()=>{clearInterval(dT);if(L.ses)L.ses=false;else{L.cam=true;L.ses=true;L.t=0;dT=setInterval(()=>{L.t++;liveDraw()},1000)}liveDraw()});
 function openTab(n){
   document.querySelectorAll('.tab').forEach(t=>t.setAttribute('aria-selected',t.dataset.tab===n));
   document.querySelectorAll('.tabpanel').forEach(p=>p.hidden=p.id!=='p-'+n);
@@ -500,8 +521,8 @@ function renderSettings(){
   $('sGP').value=S.gPosture||10;$('sGB').value=S.gBreaks||10;$('sSaved').textContent='';
 }
 $('sFreq').addEventListener('change',e=>S.freq=+e.target.value);
-$('sChars').addEventListener('change',e=>{S.char=e.target.value;renderScore();liveDraw()});
-$('sScore').addEventListener('change',e=>{S.score=e.target.value;liveDraw()});
+$('sChars').addEventListener('change',e=>{S.char=e.target.value;renderScore();dispatchEvent(new Event('ema:char'))});
+$('sScore').addEventListener('change',e=>{S.score=e.target.value});
 document.querySelectorAll('[data-scal]').forEach(b=>b.addEventListener('click',()=>{S.cal=b.dataset.scal;$('sCalMsg').textContent=`Connected to ${S.cal} (mock).`}));
 document.querySelectorAll('[data-sg]').forEach(c=>c.addEventListener('change',()=>S[c.dataset.sg]=c.checked));
 $('sGP').addEventListener('input',e=>S.gPosture=e.target.value);
@@ -527,12 +548,231 @@ function show(){
   $('steps').classList.toggle('on',i>=0);
   if(i>=0){const g=FLOW[i][1];$('bar').innerHTML=GROUPS.map((n,j)=>`<div class="${j<g?'done':j===g?'cur':''}">${n}</div>`).join('');}
   if(v==='start')summary();
-  if(v==='dash')renderDash();
+  if(v==='dash'){renderDash();dispatchEvent(new Event('ema:dash'))}
   session(v==='session');
   window.scrollTo(0,0);
 }
 addEventListener('hashchange',show);show();
 }
+</script>
+
+<script type="module">
+// "EMA right now" (the dashboard): live, as the app (/app). The camera and the pose model (src/pose.js), calibration,
+// the live posture (src/pipeline.js), the character (the app's visuals, src/visuals.js, in the person's colours) and the
+// EMA device over Bluetooth (src/display.js: the Raspberry Pi screen or the ESP32 screen). Calibration, colours and the
+// Pi's orientation and brightness are the ones the app saved in this browser, so both behave the same. A session here
+// is live only (time, score, the next movement break): nothing is recorded or saved.
+import { PoseEngine } from "./src/pose.js";
+import { extractFeatures, median } from "./src/posture.js";
+import { PosturePipeline } from "./src/pipeline.js";
+import { VISUALS } from "./src/visuals.js";
+import { DisplayLink, TARGETS } from "./src/display.js";
+import { derive, readPicks, deriveMeta, readMetaPicks, META_KINDS, colourBytes } from "./src/palette.js";
+
+const $ = id => document.getElementById(id);
+const P = window.emaPrefs;   // the flow's choices: character, score shown or not, break interval
+const store = (k, v) => { try { if (v !== undefined) return localStorage.setItem(`posture-buddy.${k}`, v); return localStorage.getItem(`posture-buddy.${k}`); } catch { return null; } };
+const MODEL = "lite", INFER_HZ = 15, CAL_SECONDS = 1.5, WARMUP_MS = 2000;
+const NEUTRAL = { trunk: 0, lateral: 0, head: 0, headRoll: 0, shoulderTilt: 0, protraction: 0, elevL: 0, elevR: 0 };
+const REST = { ...NEUTRAL, wellbeing: 0.95, confidence: 1 };
+const LABEL = { blob: "Jello blob", "ema-liquid": "Liquid metaball", "ema-grain": "Particle metaball", "ema-dandelion": "Dandelion" };
+const DEVICE = { ble: "Raspberry Pi screen", esp32ble: "ESP32 screen" };
+
+// The person's colours, as the app keeps them (its Colours row).
+const picks = readPicks(store("colours")), palette = derive(picks);
+const metaPicks = Object.fromEntries(Object.keys(META_KINDS).map(k => [k, readMetaPicks(k, store("colours." + k))]));
+const coloursOf = n => VISUALS[n]?.colours === "blob" ? palette.colours : VISUALS[n]?.colours === "meta" ? deriveMeta(n, metaPicks[n]).colours : null;
+const bytesOf = n => colourBytes(n, VISUALS[n]?.colours === "meta" ? metaPicks[n] : picks);
+
+const live = window.emaLive = { engine: null, source: null, baseline: null, pipeline: null, calib: null, warmUntil: 0,
+  visual: null, name: null, display: null, session: null, slow: null, say: "", sayUntil: 0 };
+const video = $("dVideo");
+const say = (text, ms = 2500) => { live.say = text; live.sayUntil = performance.now() + ms; };
+
+// ---- character ----
+$("dChars").innerHTML = Object.entries(LABEL).map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="false">${l}</button>`).join("");
+$("dChars").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setCharacter(b.dataset.v); });
+let loading = null;
+async function setCharacter(name) {
+  if (!VISUALS[name]) name = "blob";
+  P.char = name;
+  document.querySelectorAll("#dChars button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === name));
+  if (live.name === name && live.visual) return;
+  live.name = name;
+  const token = loading = {};
+  const Visual = await VISUALS[name].load();
+  if (token !== loading) return;
+  const colours = coloursOf(name);
+  if (colours) Visual.setPalette?.(colours);   // before it's built, so its first frame has them
+  live.visual?.dispose();
+  const v = live.visual = new Visual($("dChar"), { maxPixels: 400_000 });
+  if (v.controls) v.controls.enabled = false;   // scrolling the page over it should scroll
+  if (v.ground) v.ground.visible = false;
+  if (live.display) Object.assign(live.display, { visual: v, visualName: name, colours: bytesOf(name) });
+}
+addEventListener("ema:dash", () => setCharacter(P.char));
+addEventListener("ema:char", () => { if (live.visual) setCharacter(P.char); });
+
+// ---- camera, pose model, calibration ----
+async function cameraOn() {
+  live.note = "Starting the camera…"; ui();
+  try {
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720, facingMode: "user" }, audio: false });
+    await video.play();
+  } catch (e) { live.note = `Camera unavailable: ${e.message}`; return ui(); }
+  live.source = video; live.warmUntil = performance.now() + WARMUP_MS; live.note = "";
+  video.classList.add("on");
+  if (!live.engine) { live.engine = new PoseEngine(); say("Loading the pose model…", 60000); ui(); await live.engine.load(MODEL); say(""); }
+  // The calibration the app saved in this browser, if any; Calibrate takes a new one.
+  if (!live.baseline) { try { const b = JSON.parse(store(`baseline.${MODEL}`)); if (b) setBaseline(b, false); } catch {} }
+  ui();
+}
+function cameraOff() {
+  if (live.session) endSession();
+  video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null;
+  live.source = null; video.classList.remove("on");
+  ui();
+}
+function setBaseline(b, save = true) {
+  live.baseline = b;
+  live.pipeline = new PosturePipeline(b);
+  if (save) store(`baseline.${MODEL}`, JSON.stringify(b));   // the app uses it too
+}
+let calTimer;
+async function calibrate() {
+  if (!live.source || live.calib) return;
+  live.calib = { pending: true }; ui();
+  for (const n of [3, 2, 1]) { say(`Sit tall… ${n}`, 900); await new Promise(r => setTimeout(r, 700)); }
+  say("Hold still…", 4000);
+  const start = Math.max(performance.now(), live.warmUntil);
+  live.calib = { frames: [], people: 0, from: start, until: start + CAL_SECONDS * 1000 };
+  clearTimeout(calTimer);
+  calTimer = setTimeout(finishCalibration, live.calib.until - performance.now() + 3000);
+}
+function finishCalibration() {
+  const c = live.calib;
+  if (!c || c.pending) return;
+  live.calib = null; clearTimeout(calTimer);
+  if (c.frames.length >= 5) { setBaseline(median(c.frames)); say("Calibrated ✓"); }
+  else say(c.people ? "Couldn't see your ears and shoulders clearly. Try again." : "No one in view. Sit where the camera can see you.", 5000);
+  ui();
+}
+let inferring = false, lastVideoTime = -1, lastInfer = 0;
+async function infer() {
+  if (inferring || !live.source || !live.engine?.ready) return;
+  if (video.readyState < 2 || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  const now = performance.now(), dt = Math.min((now - lastInfer) / 1000, 1); lastInfer = now;
+  let r; inferring = true;
+  try { r = await live.engine.detect(video); } catch { return; } finally { inferring = false; }
+  if (!live.source) return;
+  let raw = null;
+  if (r) {
+    raw = extractFeatures(r.lm, r.world, video.videoWidth, video.videoHeight);
+    const c = live.calib;
+    if (c && !c.pending) { c.people++; if (raw.conf > 0.6 && now >= c.from) c.frames.push(raw); }
+  } else live.warmUntil = now + WARMUP_MS;
+  if (live.calib && !live.calib.pending && now > live.calib.until) finishCalibration();
+  const p = live.pipeline;
+  if (!p) return;
+  p.push(now / 1000, raw);
+  const score = p.liveSeen && p.live ? p.live.score * 100 : null;   // 10 s average, as the companion's score
+  if (score != null) live.slow = live.slow == null ? score : live.slow + (1 - Math.exp(-dt / 10)) * (score - live.slow);
+  const s = live.session;
+  if (s && score != null) { s.scored += dt; if (live.slow >= 75) s.inRange += dt; }
+}
+
+// ---- session (live only) ----
+function startSession() {
+  if (!live.baseline) return say("Calibrate first.");
+  live.session = { t0: performance.now(), scored: 0, inRange: 0, nextBreak: P.freq ? performance.now() + P.freq * 60e3 : Infinity };
+  say("Session started"); ui();
+}
+function endSession() {
+  const s = live.session; if (!s) return;
+  live.session = null;
+  say(s.scored > 5 ? `Session ended · ${Math.round(100 * s.inRange / s.scored)}% of the time in range` : "Session ended", 5000);
+  ui();
+}
+
+// ---- the EMA device over Bluetooth ----
+async function toggleDevice() {
+  const target = $("dDev").value;
+  if (live.display?.connected) { await live.display.disconnect(); return ui(); }
+  if (!live.display || live.display.target !== target) {
+    live.display?.dispose();
+    const d = live.display = new DisplayLink(target);
+    d.flip = store("dispFlip") || "v";            // as set in the app (the Pi's screen is projected from above)
+    d.bright = +(store("dispBright") || 2);
+    Object.assign(d, { visual: live.visual, visualName: live.name, colours: bytesOf(live.name || "blob"), state: currentTarget() });
+    d.onchange = () => ui();
+  }
+  if (!live.display.supported) { devNote("This browser can't use Bluetooth devices: use Chrome or Edge."); return ui(); }
+  try { await live.display.connect(); devNote(""); }
+  catch (e) {
+    devNote(e.name === "NotFoundError" ? `No device chosen. Pick “${target === "ble" ? "Posture Buddy" : "ESP32 Posture LCD"}” in the Bluetooth list; if it isn't there, check it's on and nearby, and that Bluetooth is on here.`
+      : `${DEVICE[target]}: ${e.message}`);
+  }
+  ui();
+}
+let devMsg = "";
+const devNote = t => { devMsg = t; };
+
+// ---- what EMA shows, and the card ----
+function currentTarget() {
+  const p = live.pipeline;
+  return live.source && p ? p.liveTarget() : REST;
+}
+const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+function ui() {
+  const message = live.note;   // a problem or a step in progress, until the next one
+  const now = performance.now(), s = live.session, cam = !!live.source;
+  $("dCam").textContent = cam ? "Turn camera off" : "Turn camera on";
+  $("dCal").disabled = !cam || !!live.calib || !live.engine?.ready;
+  $("dCal").textContent = live.baseline ? "Recalibrate" : "Calibrate";
+  $("dSes").disabled = !s && !live.baseline;
+  $("dSes").textContent = s ? "End session" : "Start session";
+  $("dStatus").textContent = message || [cam ? "Camera on" : "Camera off", live.baseline ? "Calibrated" : "Not calibrated yet",
+    s ? `Session running ${mmss(now - s.t0)}` + (P.freq ? ` · next break in ${mmss(s.nextBreak - now)}` : "") : "No session running"].join(" · ");
+  const show = s && P.score === "yes" && live.slow != null && live.pipeline?.liveSeen;
+  $("dScore").textContent = show ? `${Math.round(live.slow)}% ${live.slow >= 75 ? "in range" : "out of range"}` : "";
+  const d = live.display;
+  $("dConn").textContent = d?.connected ? "Disconnect" : "Connect";
+  $("dDev").disabled = !!d?.connected;
+  $("dDevStatus").textContent = devMsg || (d?.connected ? `${DEVICE[d.target]} connected · ${d.stats.fps.toFixed(0)} updates/s${d.stats.note ? " · " + d.stats.note : ""}`
+    : d?.stats.note === "reconnecting…" ? "Bluetooth link lost · reconnecting…" : "Not connected. Works in Chrome or Edge.");
+  $("dSay").textContent = now < live.sayUntil ? live.say : "";
+}
+
+$("dCam").onclick = () => { live.note = ""; live.source ? cameraOff() : cameraOn(); };
+$("dCal").onclick = calibrate;
+$("dSes").onclick = () => (live.session ? endSession() : startSession());
+$("dConn").onclick = toggleDevice;
+
+// Drawing: only while the dashboard shows. Inference, the device link and the session clock run off a worker's timer,
+// which keeps going when the tab is in the background.
+let last = performance.now(), lastUi = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - last) / 1000, 0.1); last = now;
+  if (location.hash !== "#dash" || !live.visual) return;
+  const t = currentTarget();
+  live.visual.setTarget(t);
+  live.visual.step(dt, now / 1000);
+  live.visual.render();
+}
+requestAnimationFrame(frame);
+const ticker = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 33)"], { type: "text/javascript" })));
+ticker.onmessage = () => {
+  const now = performance.now();
+  if (now - lastInfer >= 1000 / INFER_HZ - 5) infer();
+  const d = live.display;
+  if (d) { d.state = currentTarget(); d.tick(now); }
+  const s = live.session;
+  if (s && now >= s.nextBreak) { say("Time to move! Take a 30-second break.", 60000); s.nextBreak = now + P.freq * 60e3; }
+  if (now - lastUi > 250) { lastUi = now; if (location.hash === "#dash") ui(); }
+};
+if (location.hash === "#dash") setCharacter(P.char);
 </script>
 </body>
 </html>

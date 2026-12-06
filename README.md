@@ -12,7 +12,10 @@ picture can stream to a Raspberry Pi's HDMI screen (or a small ESP32-S3 LCD).
   Any address with settings in it (`/?display=pi`, a study-key link) goes on to the app.
 - `/start` (`start.html`): where Create account and Log in lead: a click-through preview of the planned product flow
   (log in, sign-up and onboarding, set-up, a session, and the dashboard with home, social and settings; `#dash` opens
-  the dashboard). Nothing typed there is saved or sent; there are no accounts yet.
+  the dashboard). Nothing typed there is saved or sent; there are no accounts yet. The dashboard's **EMA right now** card
+  is live, as the app: camera, calibrate, a live session (time, score, next break; not recorded), the character (the
+  four visuals) and the EMA device over Bluetooth (Raspberry Pi or ESP32 screen). It shares the app's calibration,
+  colours and Pi orientation and brightness saved in the same browser.
 - `/app` (`app.html`): the research app below (all visuals, calibration, study sessions, the Pi and ESP32 screens).
 - `/chrome` (`chrome.html`): the companion, EMA floating above other windows (Study 2: `/chrome?study=2`).
 - `/dashboard` (`dashboard.html`): the study dashboard.
