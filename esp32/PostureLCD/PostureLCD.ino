@@ -25,15 +25,23 @@
 // elevL elevR wellbeing confidence headRoll shoulderTilt (a posture, held 10 min), d S (today's desk time, seconds),
 // n (a new day, as the Simulator's "Next day"), y HEX (a day message, as the app sends it), s (a screenshot: "SHOT 320 240" and the picture as sent to the screen: RGB565, high byte first).
 //
-// Boards (chosen at compile time) and wiring (LCD pin -> board pin; VCC and BL -> 3V3, GND -> GND):
-//   XIAO ESP32-S3:      DIN->D10, CLK->D8, CS->D1, DC->D2, RST->D3
+// Boards (chosen at compile time) and wiring (LCD pin -> board pin; VCC -> 3V3, GND -> GND):
+//   XIAO ESP32-S3:      DIN->D10, CLK->D8, CS->D1, DC->D2, RST->D3, BL->3V3 (always on)
 //     arduino-cli compile --upload -p <port> -b "esp32:esp32:XIAO_ESP32S3:PSRAM=opi" PostureLCD
-//   ESP32-S3 N16R8 dev board (as esp32/PostureBuddy): DIN->11, CLK->12, CS->10, DC->9, RST->8
+//   ESP32-S3 N16R8 dev board, the device: DIN->11, CLK->12, CS->10, DC->9, RST->8 (as esp32/PostureBuddy), BL->14 (the
+//     board switches the backlight; esp32/PostureBuddy doesn't, so its screen stays dark on this wiring).
+//     KY-040 knob: CLK->6, DT->5, SW->4, + ->3V3, GND->GND. Power: PowerBoost 1000C (1200 mAh LiPo) 5V/GND -> 5V/GND.
+//     The knob: turn for the next / previous visual (until the app's settings next change), press for the next backlight
+//     step (100, 59, 27, 8 %), hold 3 s for the screen off and deep sleep; a press wakes it (a restart, with the same
+//     visual and backlight). Each is printed on USB serial ("KNOB ...").
 //     arduino-cli compile --upload -p <port> -b "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi" PostureLCD
 // Needs PSRAM (both boards have 8 MB). Libraries: LovyanGFX; the core's BLE library (arduino-esp32 4.x).
 
 #include <Arduino.h>
 #include <BLE.h>
+#include <esp_sleep.h>
+#include <driver/gpio.h>
+#include <driver/rtc_io.h>
 #include "common.h"
 #include "dandelion.h"
 #include "metaball.h"
@@ -62,6 +70,69 @@ static volatile float setBright = 1;
 static uint8_t rxCol[33];                   // the person's colours, as sent: calm, slump, recline, head, lean, tense,
 static volatile int rxColFor = -1;          // murky, body 1..4 (RGB); for this visual
 static volatile bool colDirty = true;
+
+// ---------------- the knob (KY-040; the dev board only): turn for the visual, press for the backlight, hold to sleep ----------------
+static constexpr int KNOB_DIR = 1;             // -1 if turning clockwise goes to the previous visual
+static constexpr uint32_t HOLD_MS = 3000;      // hold the knob this long: screen off, deep sleep; a press wakes it (a restart)
+static const uint8_t LIGHT[4] = {255, 150, 70, 20};                 // backlight steps (of 255), a press for the next
+RTC_DATA_ATTR static uint8_t keptVisual = V_BLOB, keptLight = 0;    // kept through deep sleep
+static volatile int knobSteps = 0;             // clicks turned since the loop last looked (+ one way, - the other)
+static void IRAM_ATTR knobIsr() {              // both knob pins: a quadrature state table, four edges per click
+  static uint8_t state = 0; static int8_t acc = 0;
+  static const int8_t tbl[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
+  state = ((state << 2) | (gpio_get_level((gpio_num_t)PIN_KNOB_CLK) << 1) | gpio_get_level((gpio_num_t)PIN_KNOB_DT)) & 15;
+  acc += tbl[state];
+  if (acc >= 4) { knobSteps = knobSteps + 1; acc = 0; }
+  else if (acc <= -4) { knobSteps = knobSteps - 1; acc = 0; }
+}
+static void goToSleep() {
+  keptVisual = setVisual;
+  tft.setBrightness(0);                        // the screen goes dark at once
+  tft.waitDMA();
+  tft.sleep();                                 // the panel into its own sleep mode
+  Serial.println("KNOB held 3 s -> deep sleep (press the knob to wake)");
+  while (digitalRead(PIN_KNOB_SW) == LOW) delay(10);   // let go first, or the press would wake it straight away
+  delay(50);
+  gpio_hold_en((gpio_num_t)PIN_BL); gpio_deep_sleep_hold_en();   // the backlight pin stays low (off) while asleep
+  esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_KNOB_SW, 0);       // a press pulls SW low
+  rtc_gpio_pullup_en((gpio_num_t)PIN_KNOB_SW); rtc_gpio_pulldown_dis((gpio_num_t)PIN_KNOB_SW);
+  esp_deep_sleep_start();
+}
+static bool knobWake() {                       // before tft.init(): undo the sleep's pin hold; true after a wake by the knob
+  if (PIN_KNOB_SW < 0) return false;
+  gpio_hold_dis((gpio_num_t)PIN_BL); gpio_deep_sleep_hold_dis();
+  rtc_gpio_deinit((gpio_num_t)PIN_KNOB_SW);    // after a wake the pin is still in the RTC domain
+  return esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0;
+}
+static void knobSetup() {
+  if (PIN_KNOB_SW < 0) return;
+  pinMode(PIN_KNOB_CLK, INPUT_PULLUP); pinMode(PIN_KNOB_DT, INPUT_PULLUP); pinMode(PIN_KNOB_SW, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(PIN_KNOB_CLK), knobIsr, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_KNOB_DT), knobIsr, CHANGE);
+}
+static void knobPoll() {                       // once a frame: turning, a press, a long hold
+  if (PIN_KNOB_SW < 0) return;
+  int n; noInterrupts(); n = knobSteps; knobSteps = 0; interrupts();
+  if (n) {
+    int v = ((int)setVisual + KNOB_DIR * n) % NVIS; if (v < 0) v += NVIS;
+    setVisual = v; colDirty = true;
+    Serial.printf("KNOB turned %+d -> %s\n", n, VIS_NAMES[v]);
+  }
+  static bool armed = false, down = false, held = false;   // armed: ignore the press that woke the board until it's let go
+  static uint32_t t0 = 0, edge = 0;
+  const bool lo = digitalRead(PIN_KNOB_SW) == LOW;
+  const uint32_t now = millis();
+  if (!armed) { if (!lo) armed = true; return; }
+  if (lo && !down && now - edge > 30) { down = true; held = false; t0 = now; edge = now; }
+  else if (!lo && down && now - edge > 30) {
+    down = false; edge = now;
+    if (!held) {                               // a short press: the next backlight step
+      keptLight = (keptLight + 1) & 3; tft.setBrightness(LIGHT[keptLight]);
+      Serial.printf("KNOB pressed -> backlight %d%%\n", (LIGHT[keptLight] * 100 + 127) / 255);
+    }
+  }
+  if (down && !held && now - t0 >= HOLD_MS) { held = true; goToSleep(); }
+}
 
 static void onState(BLECharacteristic c, const BLEConnInfo &) {
   size_t n = 0;
@@ -225,9 +296,13 @@ static void dayStep(float dt, int vis) {
 
 void setup() {
   Serial.begin(115200);
+  const bool woke = knobWake();
+  if (woke) setVisual = keptVisual; else keptLight = 0;   // back from sleep: the visual and backlight it had
   tft.init();
   tft.setRotation(1);   // landscape, 320 wide x 240 high (as esp32/PostureBuddy)
   tft.fillScreen(TFT_BLACK);
+  tft.setBrightness(LIGHT[keptLight]);   // the backlight on (PIN_BL; nothing when BL is wired to 3V3)
+  knobSetup();
   for (auto &s : strip) s = (uint16_t *)heap_caps_malloc(W * BH * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
   initCommon();
   shot = (uint16_t *)heap_caps_malloc(W * H * 2, MALLOC_CAP_SPIRAM);
@@ -260,6 +335,7 @@ void loop() {
   static float t = 3;
   static int vis = -1;
   serialCommands();
+  knobPoll();
   auto step = [&]() {   // a frame's maths: the posture, the day, the settings, then the visual's own
     const uint32_t a = micros();
     const float dt = last ? fminf(0.1f, (a - last) / 1e6f) : 1 / 30.f;

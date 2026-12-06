@@ -9,9 +9,13 @@
 // ---------------- screen ----------------
 #if defined(ARDUINO_XIAO_ESP32S3)
 static constexpr int PIN_MOSI = 9, PIN_SCLK = 7, PIN_CS = 2, PIN_DC = 3, PIN_RST = 4;
+static constexpr int PIN_BL = -1;                                            // BL wired to 3V3: always on
+static constexpr int PIN_KNOB_CLK = -1, PIN_KNOB_DT = -1, PIN_KNOB_SW = -1;  // no knob
 static constexpr uint32_t SPI_HZ = 40000000;   // the XIAO's pins go through the GPIO matrix: 40 MHz
 #else
 static constexpr int PIN_MOSI = 11, PIN_SCLK = 12, PIN_CS = 10, PIN_DC = 9, PIN_RST = 8;
+static constexpr int PIN_BL = 14;                                            // the backlight, switched by the board
+static constexpr int PIN_KNOB_CLK = 6, PIN_KNOB_DT = 5, PIN_KNOB_SW = 4;     // the KY-040 knob (+ on 3V3)
 static constexpr uint32_t SPI_HZ = 80000000;   // the S3's direct SPI pins
 #endif
 static constexpr int W = 320, H = 240, BH = 60, STRIPS = H / BH;   // landscape, as the USB option (esp32/PostureBuddy)
@@ -19,6 +23,7 @@ static constexpr int W = 320, H = 240, BH = 60, STRIPS = H / BH;   // landscape,
 class LGFX : public lgfx::LGFX_Device {
   lgfx::Panel_ST7789 panel;
   lgfx::Bus_SPI bus;
+  lgfx::Light_PWM light;   // the backlight on PIN_BL (tft.setBrightness 0..255), when it isn't wired to 3V3
  public:
   LGFX() {
     auto b = bus.config();
@@ -29,7 +34,13 @@ class LGFX : public lgfx::LGFX_Device {
     auto p = panel.config();
     p.pin_cs = PIN_CS; p.pin_rst = PIN_RST; p.panel_width = 240; p.panel_height = 320;
     p.invert = true; p.readable = false;
-    panel.config(p); setPanel(&panel);
+    panel.config(p);
+    if (PIN_BL >= 0) {
+      auto l = light.config();
+      l.pin_bl = PIN_BL; l.invert = false; l.freq = 44100; l.pwm_channel = 7;
+      light.config(l); panel.setLight(&light);
+    }
+    setPanel(&panel);
   }
 };
 static LGFX tft;
