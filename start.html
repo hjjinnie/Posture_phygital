@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EMA · Get started</title>
+<style>
+/* The landing page's Create account and Log in buttons lead here: a click-through preview of the planned EMA product
+   flow (from the "EMA user flow mock" design): log in, create an account, onboarding, set-up, a session, and the
+   dashboard (home, social, your settings). Nothing typed here is saved or sent.
+   VOICE: plain, calm, unbranded: a wireframe the engineer can click through.
+   IDEA: a sign-up flow on paper: black ink, white page, one column.
+   PICTURE: simple line drawings (device, posture, characters) in black.
+   COLOUR and TYPE: white ground, near-black ink, one grey for hints; system sans.
+   LAYOUT: one column up to 640px for forms, 1040px for the dashboard. */
+:root{color-scheme:light;--ink:#111;--soft:#666;--line:#d6d6d6;--fill:#f4f4f4}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+a{color:inherit}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px max(5vw,16px);border-bottom:1px solid var(--line)}
+.brand{font-weight:700;font-size:20px;text-decoration:none;letter-spacing:.02em}
+header nav{display:flex;gap:8px;flex-wrap:wrap}
+.preview{padding:10px max(5vw,16px);background:var(--fill);border-bottom:1px solid var(--line);font-size:14px;color:var(--ink)}
+main{padding:clamp(24px,4vw,56px) max(5vw,16px) 64px}
+.view{display:none;max-width:640px;margin:0 auto}
+.view.on{display:block}
+.wide{max-width:1040px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.1;margin:0 0 12px;text-wrap:balance}
+h2{font-size:20px;line-height:1.25;margin:32px 0 8px}
+h3{font-size:17px;margin:0 0 4px}
+p{margin:0 0 14px;max-width:62ch}
+.hint,.mock{color:var(--soft);font-size:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border:1.5px solid var(--ink);border-radius:8px;background:#fff;color:var(--ink);font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
+.btn.pri{background:var(--ink);color:#fff}
+.btn.sm{min-height:36px;padding:0 14px;font-size:15px}
+.btn:focus-visible,input:focus-visible,textarea:focus-visible,.opt:focus-within{outline:3px solid #000;outline-offset:2px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.navb{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:32px;padding-top:20px;border-top:1px solid var(--line)}
+label.f{display:block;margin:0 0 16px;font-weight:600}
+label.f span{display:block;font-weight:400;color:var(--soft);font-size:14px}
+input[type=text],input[type=email],input[type=password],input[type=number],textarea{display:block;width:100%;margin-top:6px;min-height:44px;padding:10px 12px;border:1.5px solid #999;border-radius:8px;font:inherit;font-size:16px;background:#fff;color:var(--ink)}
+textarea{min-height:88px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
+.scale{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:8px}
+.scale label{position:relative}
+.scale input,.opt input{position:absolute;opacity:0}
+.scale span{display:flex;align-items:center;justify-content:center;height:44px;border:1.5px solid #999;border-radius:8px;font-weight:600}
+.scale input:checked+span{background:var(--ink);color:#fff;border-color:var(--ink)}
+.scale input:focus-visible+span{outline:3px solid #000;outline-offset:2px}
+.slider{display:flex;align-items:center;gap:16px;margin-top:8px}
+.slider input{flex:1;height:44px;margin:0;accent-color:#111;cursor:pointer}
+.ticks{display:flex;justify-content:space-between;padding:0 4px;color:var(--soft);font-size:13px;font-weight:400}
+.ends{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;color:var(--soft);font-size:14px;font-weight:400;margin-top:4px}
+.opts{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));margin:10px 0 0}
+.opt{position:relative;display:block;border:1.5px solid var(--line);border-radius:10px;padding:12px;cursor:pointer;font-weight:400}
+.opt:has(input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.opt svg{display:block;width:100%;height:96px;margin-bottom:6px}
+.opt b{display:block}
+.chk{display:flex;gap:10px;align-items:flex-start;margin:8px 0;font-weight:400}
+.chk input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:#111}
+.steps{max-width:640px;margin:0 auto 28px;display:none}
+.steps.on{display:block}
+.bar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.bar div{font-size:13px;color:var(--soft);padding-top:8px;border-top:4px solid var(--line)}
+.bar .done{border-color:#999}
+.bar .cur{border-color:var(--ink);color:var(--ink);font-weight:700}
+.sub{font-size:14px;color:var(--soft);margin-top:10px}
+.box{border:1.5px solid var(--line);border-radius:12px;padding:20px;margin:16px 0}
+.fig{display:block;width:100%;height:auto;margin:8px 0 16px}
+.cam{position:relative;aspect-ratio:4/3;max-width:420px;margin:0 auto;border:1.5px solid var(--ink);border-radius:12px;display:flex;align-items:center;justify-content:center;background:var(--fill);overflow:hidden}
+.cam svg{position:absolute;inset:0;width:100%;height:100%}
+.cam .msg{position:relative;background:#fff;border:1px solid var(--line);padding:6px 12px;border-radius:999px;font-size:14px;font-weight:600}
+.count{font-size:64px;font-weight:700;line-height:1}
+.session{text-align:center}
+.session svg{width:min(260px,70vw);height:auto}
+.big{font-size:clamp(40px,8vw,64px);font-weight:700;line-height:1}
+.stats{display:flex;justify-content:center;gap:32px;flex-wrap:wrap;margin:20px 0}
+.stats div{font-size:14px;color:var(--soft)}.stats b{display:block;font-size:22px;color:var(--ink)}
+.map ul{margin:4px 0 8px;padding-left:22px}.map li{margin:4px 0}
+.card{border:1.5px solid var(--line);border-radius:12px;padding:20px}
+.card h3{margin-bottom:8px}
+.dgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.live{display:grid;grid-template-columns:minmax(0,200px) minmax(0,1fr);gap:24px;align-items:center}
+.toprow{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:16px}
+@media(max-width:900px){.toprow{grid-template-columns:minmax(0,1fr)}}
+.tabs{display:flex;gap:20px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:8px 0 28px}
+.tab{background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-1px;padding:10px 2px;min-height:44px;font:inherit;font-weight:600;color:var(--soft);cursor:pointer}
+.tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
+.tab:focus-visible,.seg button:focus-visible{outline:3px solid #000;outline-offset:2px}
+.seg{display:inline-flex;border:1.5px solid var(--ink);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:#fff;color:var(--ink);padding:0 16px;min-height:40px;font:inherit;font-weight:600;cursor:pointer}
+.seg button+button{border-left:1.5px solid var(--ink)}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+.art{border:1.5px dashed #999;border-radius:8px;background:var(--fill);display:flex;align-items:center;justify-content:center;text-align:center;color:var(--soft);font-size:13px;padding:4px}
+.artgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.bars{position:relative;display:flex;align-items:flex-end;gap:6px;height:140px;margin-top:12px;border-bottom:1.5px solid var(--ink)}
+.bars div{flex:1;background:var(--ink);border-radius:3px 3px 0 0}
+.bars div.lo{background:#bbb}
+.bars .thr{position:absolute;left:0;right:0;border-top:1.5px dashed #999}
+.chart{display:flex;gap:8px}.chart>div:last-child{flex:1;min-width:0}
+.yax{position:relative;flex:none;width:28px;height:140px;margin-top:12px;font-size:12px;color:var(--soft)}.yax span{position:absolute;right:0;transform:translateY(50%);line-height:1}
+.blabels{display:flex;gap:6px;margin-top:4px}.blabels span{flex:1;text-align:center;font-size:12px;color:var(--soft)}
+.ins{margin:8px 0 0;padding-left:20px}.ins li{margin:6px 0}
+.days{display:flex;gap:8px;flex-wrap:wrap}.days span{width:40px;height:40px;border-radius:50%;border:1.5px solid var(--ink);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:14px}.days .on{background:var(--ink);color:#fff}
+.flist{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:12px 0 0}.flist li{border:1.5px solid var(--line);border-radius:999px;padding:4px 12px;font-size:14px}
+#feed{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
+.cmts{list-style:none;padding:0;margin:0;font-size:14px}.cmts li{padding:6px 0;border-top:1px solid var(--line)}
+footer{border-top:1px solid var(--line);padding:18px max(5vw,16px);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:14px;color:var(--soft)}
+footer nav{display:flex;gap:16px;flex-wrap:wrap}
+@media(max-width:700px){.dgrid,.live,.toprow{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){.view.on{animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="./">EMA</a>
+  <nav><a class="btn sm" href="#dash">Dashboard</a><a class="btn sm" href="#login">Log in</a><a class="btn sm pri" href="#account">Create account</a></nav>
+</header>
+<div class="preview" role="note">Preview of EMA: accounts aren't available yet, and nothing you type here is saved or sent. To use EMA now, <a href="chrome.html">open it in your browser</a>.</div>
+
+<main>
+<div class="steps" id="steps"><div class="bar" id="bar"></div></div>
+
+<!-- Login -->
+<section class="view" id="v-login">
+  <h1>Log in</h1>
+  <p class="hint">Welcome back.</p>
+  <label class="f">Username or email<input type="text" autocomplete="username"></label>
+  <label class="f">Password<input type="password" autocomplete="current-password"></label>
+  <div class="row"><a class="btn pri" href="#dash">Log in</a><a href="#login" class="hint">Forgot password?</a></div>
+  <p style="margin-top:28px">New to EMA? <a href="#account">Create an account</a></p>
+</section>
+
+<!-- Create account: information -->
+<section class="view" id="v-account">
+  <h1 style="margin-bottom:24px">Create your account</h1>
+  <div class="two">
+    <label class="f">Name<input type="text" data-k="name" autocomplete="name"></label>
+    <label class="f">Email<input type="email" data-k="email" autocomplete="email"></label>
+    <label class="f">Username<input type="text" data-k="user" autocomplete="username"></label>
+    <label class="f">Password<input type="password" autocomplete="new-password"></label>
+    <label class="f">Age<input type="number" min="13" max="120" data-k="age"></label>
+  </div>
+  <div class="navb"><a class="btn" href="./">Back</a><a class="btn pri" href="#posture">Continue</a></div>
+</section>
+
+<!-- Good posture -->
+<section class="view" id="v-posture">
+  <h1>What is good posture?</h1>
+  <p>Good posture is a stack: ears over shoulders, shoulders over hips. It is not about sitting rigidly; it is about returning to a balanced position often.</p>
+  <svg class="fig" viewBox="0 0 340 230" role="img" aria-label="Side view of a person sitting well at a desk">
+    <g fill="none" stroke="#111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 212h300"/><path d="M180 140h140M300 140v72"/><path d="M276 58v56M266 114h20M276 114v26" /><rect x="272" y="50" width="10" height="66" rx="3" fill="#111"/>
+      <path d="M62 82l6 70h80M86 152v60M70 212h34"/>
+      <circle cx="112" cy="58" r="15"/><path d="M110 74 102 148M102 148h64l6 60h20M106 90l22 40h52"/>
+    </g>
+    <path d="M106 34v122" stroke="#111" stroke-width="1.5" stroke-dasharray="5 5"/>
+    <path d="M127 56h140" stroke="#999" stroke-width="1.5" stroke-dasharray="3 5"/>
+  </svg>
+  <h2>Movement breaks matter</h2>
+  <svg class="fig" viewBox="0 0 340 200" role="img" aria-label="A person gets up from their chair and stretches, arms raised, for 30 seconds">
+    <g fill="none" stroke="#111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 186h300"/>
+      <path d="M40 130h60M46 130v56M94 130v56M40 130V70"/>
+      <circle cx="70" cy="58" r="13"/><path d="M68 72 64 126h44v60M66 88l20 26h14"/>
+      <circle cx="260" cy="50" r="13"/><path d="M260 64v62M260 126l-14 60M260 126l14 60M260 78l-20-40M260 78l20-40"/>
+    </g>
+    <path d="M130 104C158 72 190 72 214 100" fill="none" stroke="#111" stroke-width="1.5" stroke-dasharray="5 5"/>
+    <path d="M204 98l10 2-2-10" fill="none" stroke="#111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="172" y="64" text-anchor="middle" font-size="14" fill="#666" font-family="system-ui,sans-serif">30 sec</text>
+  </svg>
+  <p>Holding any position too long stiffens your back, neck and shoulders. Your best posture is your next one.</p>
+  <p>We encourage short, frequent movement breaks and dynamic rather than static good posture.</p>
+  <div class="navb"><a class="btn" href="#account">Back</a><a class="btn pri" href="#goals">Continue</a></div>
+</section>
+
+<!-- Posture goals -->
+<section class="view" id="v-goals">
+  <h1>Your posture</h1>
+  <div class="box">
+  <h2 style="margin:0 0 16px">Where you're at</h2>
+  <label class="f">How many hours do you spend in front of a screen per day?<div class="slider"><input type="range" min="1" max="10" step="1" value="1" data-k="hours" aria-valuetext="1"></div><div class="ticks" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10+</span></div></label>
+  <div class="f" style="font-weight:600"><label for="pain">How much pain, tightness, or discomfort do you have that's associated with the time you spend sitting at a desk?</label>
+    <div class="slider"><input type="range" id="pain" min="1" max="7" step="1" value="1"></div>
+    <div class="ticks" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span></div>
+    <div class="ends"><span>1 · None at all</span><span style="text-align:right;max-width:15ch">7 · So much it interferes with my daily life</span></div>
+  </div>
+  <p style="font-weight:600;margin:24px 0 4px">Where do you usually work? <span class="hint" style="font-weight:400">Pick all that apply.</span></p>
+  <label class="chk"><input type="checkbox" data-k="w-desk"> Desk with an external monitor</label>
+  <label class="chk"><input type="checkbox" data-k="w-laptop"> Laptop on a table</label>
+  <label class="chk"><input type="checkbox" data-k="w-stand"> Standing desk</label>
+  <label class="chk"><input type="checkbox" data-k="w-sofa"> Sofa, bed or anywhere</label>
+  <label class="f" style="margin-top:16px">Anything that makes good posture hard for you?<textarea data-k="notes"></textarea></label>
+  </div>
+  <div class="box">
+  <h2 style="margin:0 0 16px">Your posture goals</h2>
+  <h3>What would you like EMA to help with?</h3>
+  <p class="hint">Pick all that apply.</p>
+  <label class="chk"><input type="checkbox" data-k="g-pain" data-g="Reduce pain or tightness"> Reduce pain or tightness</label>
+  <label class="chk"><input type="checkbox" data-k="g-tall" data-g="Sit with better posture"> Sit with better posture</label>
+  <label class="chk"><input type="checkbox" data-k="g-move" data-g="Move more during the day"> Move more during the day</label>
+  <label class="chk"><input type="checkbox" data-k="g-aware" data-g="Notice my habits"> Notice my habits</label>
+  <h3 style="margin-top:28px">Set a goal and we'll help you reach it</h3>
+  <label class="f" style="margin-top:12px">Increase my time in good posture by:<span>10% recommended for the first two weeks</span><div class="slider"><input type="range" min="0" max="50" step="5" value="10" data-k="gPosture" data-pct></div><div class="ticks" aria-hidden="true"><span>0%</span><span>10%</span><span>20%</span><span>30%</span><span>40%</span><span>50%</span></div></label>
+  <label class="f">Increase my number of movement breaks by:<span>10% recommended for the first two weeks</span><div class="slider"><input type="range" min="0" max="50" step="5" value="10" data-k="gBreaks" data-pct></div><div class="ticks" aria-hidden="true"><span>0%</span><span>10%</span><span>20%</span><span>30%</span><span>40%</span><span>50%</span></div></label>
+  </div>
+  <div class="navb"><a class="btn" href="#posture">Back</a><a class="btn pri" href="#breaks">Continue</a></div>
+</section>
+
+<!-- Customize: breaks -->
+<section class="view" id="v-breaks">
+  <h1>Customize</h1>
+  <h2>Movement breaks</h2>
+  <p>Every so often your character will signal you to take a movement break for at least 30 seconds.</p>
+  <h3 style="margin-top:20px">How often?</h3>
+  <div class="opts" id="freq"></div>
+  <h3 style="margin-top:24px">Connect your calendar?</h3>
+  <p class="hint">Optional. EMA won't ask for a break while you're in a meeting.</p>
+  <div class="row"><button class="btn" data-cal="Google Calendar">Google Calendar</button><button class="btn" data-cal="Outlook">Outlook</button></div>
+  <p class="hint" id="calmsg" style="margin-top:10px">Not connected.</p>
+  <h2 style="margin-top:40px">Choose your character</h2>
+  <p class="hint">It mirrors your posture on the device. You can change it at any time.</p>
+  <div class="opts" id="chars" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"></div>
+  <h2 style="margin-top:40px">Your dashboard</h2>
+  <h3 style="margin-top:20px">Do you want to see your percent in range?</h3>
+  <p class="hint">100% is your calibrated best posture. Anything above 75% is in range. You can change this at any time.</p>
+  <div class="opts" id="scoreopt" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div>
+  <div class="navb"><a class="btn" href="#goals">Back</a><a class="btn pri" href="#device">Continue</a></div>
+</section>
+
+<!-- Set up: device -->
+<section class="view" id="v-device">
+  <h1>Put the device on your computer</h1>
+  <p>Stand EMA beside your screen, where you can see it without turning your head. Connect it to your computer with the cable, or turn on Bluetooth.</p>
+  <svg class="fig" viewBox="0 0 420 200" role="img" aria-label="Device placed to the right of the laptop screen">
+    <g fill="none" stroke="#111" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="30" y="20" width="230" height="140" rx="10"/><path d="M10 172h270l-12 12H22z"/>
+      <rect x="300" y="78" width="80" height="94" rx="12"/><rect x="312" y="90" width="56" height="52" rx="6" stroke-width="1.5"/><path d="M340 172v12M320 184h40"/>
+      <path d="M300 160C288 176 288 182 276 176" stroke-width="1.5" stroke-dasharray="4 4"/>
+    </g>
+  </svg>
+  <h2>When you're away from your desk</h2>
+  <p>Don't have EMA with you? Use the browser version. Your character floats in a small window above your other apps, using the same camera, calibration and break reminders.</p>
+  <div class="box"><h3>Browser version</h3><p class="hint" style="margin:0">Open EMA in Chrome or Edge on any laptop and log in. Nothing to install.</p><p style="margin:12px 0 0"><a class="btn sm" href="chrome.html">Open the browser version</a></p></div>
+  <div class="navb"><a class="btn" href="#breaks">Back</a><a class="btn pri" href="#camera">Continue</a></div>
+</section>
+
+<!-- Set up: camera -->
+<section class="view" id="v-camera">
+  <h1>Start your camera</h1>
+  <p>EMA uses your laptop's front camera to see how you sit. Video is never recorded.</p>
+  <div class="cam" id="cam1"><span class="msg">Camera off</span></div>
+  <div class="row" style="margin-top:16px;justify-content:center"><button class="btn" id="camBtn">Allow camera</button></div>
+  <div class="navb"><a class="btn" href="#device">Back</a><a class="btn pri" href="#calibrate">Continue</a></div>
+</section>
+
+<!-- Set up: calibrate -->
+<section class="view" id="v-calibrate">
+  <h1>Calibrate</h1>
+  <p>Sit with your best posture: tall, relaxed, feet flat. Press Calibrate and hold still for 3 seconds. EMA scores you against this.</p>
+  <div class="cam" id="cam2"><span class="msg" id="calmsg2">Ready</span></div>
+  <div class="row" style="margin-top:16px;justify-content:center"><button class="btn" id="calBtn">Calibrate</button></div>
+  <div class="navb"><a class="btn" href="#camera">Back</a><a class="btn pri" href="#start">Continue</a></div>
+</section>
+
+<!-- Set up: start session -->
+<section class="view" id="v-start">
+  <h1 id="startH">You're ready</h1>
+  <p>Press Start session when you sit down to work. EMA calibrates at the start of each session.</p>
+  <div class="cam" id="startChar" style="margin:24px auto 0"></div>
+  <div class="row" style="margin-top:16px;justify-content:center"><a class="btn pri" href="#session">Start session</a></div>
+  <div class="navb"><a class="btn" href="#calibrate">Back</a><a class="btn" href="#dash">Go to dashboard</a></div>
+</section>
+
+<!-- Session -->
+<section class="view session" id="v-session">
+  <p class="hint">Session in progress</p>
+  <div id="sesChar"></div>
+  <div class="big" id="sesScore"></div>
+  <div class="stats"><div><b id="sesTime">0:00</b>at your desk</div><div><b id="sesBreak">–</b>next break</div></div>
+  <div class="row" style="justify-content:center"><a class="btn" href="#calibrate">Recalibrate</a><a class="btn pri" href="#dash">End session</a></div>
+</section>
+
+<!-- Dashboard -->
+<section class="view wide" id="v-dash">
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" data-tab="home" aria-selected="true">Home</button>
+    <button class="tab" role="tab" data-tab="social" aria-selected="false">Social</button>
+    <button class="tab" role="tab" data-tab="settings" aria-selected="false">Your settings</button>
+  </div>
+
+  <div class="tabpanel" id="p-home" role="tabpanel">
+    <div class="toprow">
+    <div class="card live">
+      <div class="cam" id="dChar" style="margin:0" role="img" aria-label="Your EMA character right now"></div>
+      <div>
+        <h2 style="margin-top:0">EMA right now</h2>
+        <p class="hint" id="dStatus" role="status"></p>
+        <div id="dScore" style="font-size:40px;font-weight:700;line-height:1.1;min-height:44px;margin:4px 0 16px"></div>
+        <div class="row"><button class="btn" id="dCam"></button><button class="btn" id="dCal">Calibrate</button><button class="btn pri" id="dSes"></button></div>
+      </div>
+    </div>
+    <div class="card"><h3>Streak</h3>
+      <div class="row" style="flex-wrap:nowrap;gap:16px;margin:8px 0 14px"><svg viewBox="0 0 100 100" width="110" height="110" style="flex:none" role="img" aria-label="4 of 5 days this week"><g fill="none" stroke-width="10"><path d="M52.8 10.1A40 40 0 0 1 87.1 35.0" stroke="#111"/><path d="M88.8 40.3A40 40 0 0 1 75.7 80.6" stroke="#111"/><path d="M71.2 83.9A40 40 0 0 1 28.8 83.9" stroke="#111"/><path d="M24.3 80.6A40 40 0 0 1 11.2 40.3" stroke="#111"/><path d="M12.9 35.0A40 40 0 0 1 47.2 10.1" stroke="#d6d6d6"/></g><text x="50" y="54" text-anchor="middle" font-size="22" font-weight="700" fill="#111" font-family="system-ui,sans-serif">4/5</text><text x="50" y="69" text-anchor="middle" font-size="10" fill="#666" font-family="system-ui,sans-serif">days</text></svg><p style="margin:0"><b>4 of 5 days</b> this week<br><b>3 weeks</b> in a row</p></div>
+      <div class="days" role="img" aria-label="This week you used EMA for an hour on Monday, Tuesday, Thursday and Friday"><span class="on">M</span><span class="on">T</span><span>W</span><span class="on">T</span><span class="on">F</span><span>S</span><span>S</span></div>
+      <p class="hint" style="margin:12px 0 0">A day counts when you use EMA for at least 1 hour. Reach 5 days in a week to keep your streak going.</p>
+    </div>
+    </div>
+    <div class="row" style="justify-content:space-between;margin:32px 0 4px">
+      <h2 style="margin:0">Your progress</h2>
+      <div class="seg" id="range" aria-label="Show day, week or month"><button data-r="day" aria-pressed="true">Day</button><button data-r="week" aria-pressed="false">Week</button><button data-r="month" aria-pressed="false">Month</button></div>
+    </div>
+    <p class="mock" style="margin:0 0 12px">Sample data.</p>
+    <div class="dgrid">
+      <div class="card"><h3 id="artH">Today's posture art</h3><div id="art"></div></div>
+      <div class="card"><h3>Percent in range</h3><div class="big" id="pctN"></div><p class="hint" id="pctSub" style="margin:8px 0 0"></p><div id="pctBars"></div></div>
+      <div class="card"><h3>Breaks taken</h3><div class="big" id="brN"></div><p class="hint" id="brSub" style="margin:8px 0 0"></p><div id="brBars"></div></div>
+      <div class="card"><h3>Insights</h3>
+        <ul class="ins">
+          <li>Your posture tends to dip around 2pm.</li>
+          <li>You take the fewest breaks between 12 and 2pm.</li>
+          <li>Your best hour is usually 10am.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="tabpanel" id="p-settings" role="tabpanel" hidden style="max-width:640px">
+    <h2 style="margin-top:0">Movement breaks</h2>
+    <h3>How often?</h3>
+    <div class="opts" id="sFreq"></div>
+    <h3 style="margin-top:24px">Calendar</h3>
+    <div class="row"><button class="btn" data-scal="Google Calendar">Google Calendar</button><button class="btn" data-scal="Outlook">Outlook</button></div>
+    <p class="hint" id="sCalMsg" style="margin-top:10px"></p>
+    <h2 style="margin-top:40px">Your character</h2>
+    <div class="opts" id="sChars" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"></div>
+    <h2 style="margin-top:40px">Your dashboard</h2>
+    <h3>Do you want to see your percent in range?</h3>
+    <p class="hint">100% is your calibrated best posture. Anything above 75% is in range.</p>
+    <div class="opts" id="sScore" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div>
+    <h2 style="margin-top:40px">Your goals</h2>
+    <h3>What would you like EMA to help with?</h3>
+    <label class="chk"><input type="checkbox" data-sg="g-pain"> Reduce pain or tightness</label>
+    <label class="chk"><input type="checkbox" data-sg="g-tall"> Sit with better posture</label>
+    <label class="chk"><input type="checkbox" data-sg="g-move"> Move more during the day</label>
+    <label class="chk"><input type="checkbox" data-sg="g-aware"> Notice my habits</label>
+    <h3 style="margin-top:24px">Your targets</h3>
+    <label class="f" style="margin-top:12px">Increase my time in good posture by:<div class="slider"><input type="range" min="0" max="50" step="5" value="10" id="sGP"></div><div class="ticks" aria-hidden="true"><span>0%</span><span>10%</span><span>20%</span><span>30%</span><span>40%</span><span>50%</span></div></label>
+    <label class="f">Increase my number of movement breaks by:<div class="slider"><input type="range" min="0" max="50" step="5" value="10" id="sGB"></div><div class="ticks" aria-hidden="true"><span>0%</span><span>10%</span><span>20%</span><span>30%</span><span>40%</span><span>50%</span></div></label>
+    <div class="row" style="margin-top:24px"><button class="btn pri" id="sSave">Save changes</button><span class="hint" id="sSaved" role="status"></span></div>
+  </div>
+
+  <div class="tabpanel" id="p-social" role="tabpanel" hidden>
+    <div class="card" style="max-width:640px">
+      <h2 style="margin-top:0">Add friends</h2>
+      <p class="hint">Invite someone by email or username.</p>
+      <div class="row" style="flex-wrap:nowrap"><input type="text" id="fInput" placeholder="Email or username" aria-label="Friend's email or username" style="margin:0;flex:1"><button class="btn pri" id="fAdd">Send invite</button></div>
+      <p class="hint" id="fMsg" role="status" style="margin:8px 0 0"></p>
+      <ul class="flist" id="fList"></ul>
+    </div>
+    <h2>Friends' posture art</h2>
+    <div id="feed"></div>
+  </div>
+</section>
+
+<!-- All screens -->
+<section class="view map" id="v-flow">
+  <h1>All screens</h1>
+  <p class="hint">The planned flow. Each item opens its screen.</p>
+  <ul>
+    <li><a href="./">EMA landing page</a></li>
+    <li>Register
+      <ul>
+        <li><a href="#login">Login</a>: username or email, password</li>
+        <li>Create account
+          <ul>
+            <li><a href="#account">Add information</a>: name, email, username, age</li>
+            <li><a href="#posture">What is good posture, and movement breaks matter</a></li>
+            <li><a href="#goals">Your posture</a>: screen hours a day (1–10+), desk-related pain or discomfort (1–7), where you work, goals</li>
+            <li>Customize: <a href="#breaks">movement breaks (frequency, calendar), character and score as %</a></li>
+            <li>Intro to EMA: <a href="#device">put device on computer</a>, <a href="#camera">start camera</a>, <a href="#calibrate">calibrate</a>, <a href="#start">start session</a>, <a href="#device">browser version when away from your desk</a></li>
+          </ul>
+        </li>
+      </ul>
+    </li>
+    <li><a href="#session">Session in progress</a> (after Start session)</li>
+    <li><a href="#dash">Dashboard</a>: home (EMA right now, posture art, percent in range, breaks taken, insights, streak), your settings, social (add friends, comment on posture art)</li>
+  </ul>
+</section>
+</main>
+
+<footer><span>Preview: nothing is saved or sent.</span><nav><a href="#flow">All screens</a><a href="./">Home</a><a href="chrome.html">Browser version</a><a href="app.html">Research app</a></nav></footer>
+
+<script>
+{
+const S={freq:25,char:'blob',score:'yes',pain:'',cal:''};
+const FLOW=[['account',0,'Your information'],['posture',1,'What good posture looks like'],['goals',2,'Your posture'],['breaks',3,'Movement breaks, character and score'],['device',4,'Put the device on your computer'],['camera',4,'Start camera'],['calibrate',4,'Calibrate'],['start',4,'Start session']];
+const GROUPS=['Create account','Good posture','Your posture','Customize','Connect EMA'];
+const C={
+  blob:['Jelly blob','<path d="M22 72C16 46 32 24 50 24s34 22 28 48c-3 10-53 10-56 0z" fill="none" stroke="#111" stroke-width="3"/><circle cx="42" cy="52" r="3"/><circle cx="58" cy="52" r="3"/><path d="M43 61q7 6 14 0" fill="none" stroke="#111" stroke-width="2.5" stroke-linecap="round"/>'],
+  liquid:['Meta ball','<circle cx="50" cy="58" r="20"/><circle cx="33" cy="40" r="12"/><circle cx="67" cy="38" r="10"/><circle cx="64" cy="76" r="9"/><circle cx="40" cy="58" r="12"/>'],
+  dandelion:['Dandelion',(()=>{let s='<path d="M50 92V48" stroke="#111" stroke-width="2.5"/>';for(let i=0;i<16;i++){const a=i/16*Math.PI*2,x=50+Math.cos(a)*24,y=36+Math.sin(a)*24;s+=`<path d="M50 36L${x.toFixed(1)} ${y.toFixed(1)}" stroke="#111" stroke-width="1.2"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2"/>`}return s+'<circle cx="50" cy="36" r="3"/>'})()]
+};
+const svg=(k,lbl)=>`<svg viewBox="0 0 100 100" role="img" aria-label="${lbl||C[k][0]}"><g fill="#111">${C[k][1]}</g></svg>`;
+const $=id=>document.getElementById(id);
+
+// Back pain scale
+$('pain').addEventListener('input',e=>S.pain=e.target.value);
+
+// Break frequency
+const FREQ=[[20,'Every 20 min'],[25,'Every 25 min','Recommended'],[30,'Every 30 min'],[45,'Every 45 min'],[60,'Every hour'],[0,'Off','No reminders']];
+$('freq').innerHTML=FREQ.map(([v,l,h])=>`<label class="opt"><input type="radio" name="freq" value="${v}" ${v===S.freq?'checked':''}><b>${l}</b><span class="hint">${h||'&nbsp;'}</span></label>`).join('');
+$('freq').addEventListener('change',e=>S.freq=+e.target.value);
+document.querySelectorAll('[data-cal]').forEach(b=>b.addEventListener('click',()=>{S.cal=b.dataset.cal;$('calmsg').textContent=`Connected to ${S.cal} (mock).`}));
+
+// Characters
+$('chars').innerHTML=Object.keys(C).map(k=>`<label class="opt"><input type="radio" name="char" value="${k}" ${k===S.char?'checked':''}>${svg(k)}<b>${C[k][0]}</b></label>`).join('');
+$('chars').addEventListener('change',e=>{S.char=e.target.value;renderScore()});
+
+// Score preview
+function renderScore(){
+  $('scoreopt').innerHTML=[['yes','Yes, show it'],['no','No, just my posture art']].map(([v,l])=>`<label class="opt"><input type="radio" name="score" value="${v}" ${v===S.score?'checked':''}><b>${l}</b></label>`).join('');
+}
+renderScore();
+$('scoreopt').addEventListener('change',e=>S.score=e.target.value);
+
+// Text fields
+document.querySelectorAll('[data-k]').forEach(el=>el.addEventListener('input',()=>S[el.dataset.k]=el.type==='checkbox'?el.checked:el.value));
+document.querySelectorAll('[data-pct]').forEach(el=>{const upd=()=>el.setAttribute('aria-valuetext',el.value+'%');el.addEventListener('input',upd);upd()});
+document.querySelector('[data-k=hours]').addEventListener('input',e=>e.target.setAttribute('aria-valuetext',e.target.value==='10'?'10 or more':e.target.value));
+
+// Camera and calibration mocks
+const person='<svg viewBox="0 0 400 300" aria-hidden="true"><g fill="none" stroke="#111" stroke-width="3"><circle cx="200" cy="120" r="44"/><path d="M90 300c6-70 52-104 110-104s104 34 110 104"/></g><path d="M40 40h30M40 40v30M360 40h-30M360 40v30M40 260h30M40 260v-30M360 260h-30M360 260v-30" stroke="#111" stroke-width="3"/></svg>';
+let camOn=false;
+function setCam(){for(const id of['cam1','cam2']){const c=$(id);const m=c.querySelector('.msg');c.querySelectorAll('svg').forEach(s=>s.remove());if(camOn)c.insertAdjacentHTML('afterbegin',person);if(id==='cam1')m.textContent=camOn?"Camera on: you're in view":'Camera off'}$('camBtn').textContent=camOn?'Camera on':'Allow camera'}
+$('camBtn').addEventListener('click',()=>{camOn=true;setCam()});
+let calT;
+$('calBtn').addEventListener('click',()=>{camOn=true;setCam();let n=3;const m=$('calmsg2');clearInterval(calT);m.innerHTML=`<span class="count">${n}</span>`;calT=setInterval(()=>{n--;if(n>0)m.innerHTML=`<span class="count">${n}</span>`;else{clearInterval(calT);m.textContent='Calibrated ✓';S.calibrated=true}},1000)});
+
+// Summary and session
+function summary(){
+  $('startChar').innerHTML=svg(S.char).replace('<svg ','<svg style="position:static;width:45%;height:auto" ');
+  $('startH').textContent=S.name?`You're ready, ${S.name.split(' ')[0]}`:"You're ready";
+}
+let tick,secs=0;
+function session(on){
+  clearInterval(tick);if(!on)return;
+  secs=0;$('sesChar').innerHTML=svg(S.char);
+  const draw=()=>{const m=Math.floor(secs/60),s=secs%60;$('sesTime').textContent=`${m}:${String(s).padStart(2,'0')}`;
+    $('sesScore').textContent=S.score==='yes'?`${80+Math.round(8+7*Math.sin(secs/7))}%`:'';
+    if(S.freq){const left=S.freq*60-secs%(S.freq*60);$('sesBreak').textContent=`${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}`}else $('sesBreak').textContent='Off'};
+  draw();tick=setInterval(()=>{secs++;draw()},1000);
+}
+
+// Dashboard
+const HRS=['9a','10','11','12p','1','2','3','4','5'];
+const D={
+  day:{art:"Today's posture art",pct:81,ps:'Today, by time of day.',ph:[88,90,86,80,78,66,72,81,84],bs:'Today, breaks in each hour.',br:[0,1,1,0,1,0,1,1,0]},
+  week:{art:"This week's posture art",pct:79,ps:'Each day this week.',ph:[82,80,74,84,79,76,81],px:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],bs:'Average breaks per hour of EMA use this week. Bars show each day.',br:[1.2,1.0,0.8,1.3,1.1,0.7,0.9],rate:1.0,bx:['Mon','Tue','Wed','Thu','Fri','Sat','Sun']},
+  month:{art:"This month's posture art",pct:78,ps:'Average for each of the last 4 weeks.',ph:[76,77,79,80],px:['Week 1','Week 2','Week 3','Week 4'],bs:'Average breaks per hour of EMA use this month. Bars show each week.',br:[0.8,0.9,0.9,1.0],rate:0.9,bx:['Week 1','Week 2','Week 3','Week 4']}
+};
+let range='day',dT;const L={cam:false,ses:false,cal:false,t:0};
+const bars0=(vals,max,fmt,thr,labs=HRS)=>`<div class="bars" role="img" aria-label="${labs.map((h,i)=>h+': '+fmt(vals[i])).join(', ')}">${thr?`<i class="thr" style="bottom:${thr/max*100}%"></i>`:''}${vals.map((v,i)=>`<div class="${thr&&v<thr?'lo':''}" style="height:${v?Math.max(v/max*100,2):0}%" title="${labs[i]}: ${fmt(v)}"></div>`).join('')}</div><div class="blabels" aria-hidden="true">${labs.map(h=>`<span>${h}</span>`).join('')}</div>`;
+const bars=(vals,max,fmt,thr,ticks,labs)=>`<div class="chart"><div class="yax" aria-hidden="true">${ticks.map(v=>`<span style="bottom:${v/max*100}%">${v}</span>`).join('')}</div><div>${bars0(vals,max,fmt,thr,labs)}</div></div>`;
+function liveDraw(){
+  $('dChar').innerHTML=svg(S.char).replace('<svg ','<svg style="position:static;width:55%;height:auto" ');
+  const m=Math.floor(L.t/60),s=L.t%60;
+  $('dStatus').textContent=[L.cam?'Camera on':'Camera off',L.cal?'Calibrated':'Not calibrated yet',L.ses?`Session running ${m}:${String(s).padStart(2,'0')}`:'No session running'].join(' · ');
+  $('dScore').textContent=L.ses&&S.score==='yes'?`${80+Math.round(8+7*Math.sin(L.t/7))}% in range`:'';
+  $('dCam').textContent=L.cam?'Turn camera off':'Turn camera on';
+  $('dSes').textContent=L.ses?'End session':'Start session';
+}
+function renderDash(){
+  const d=D[range];
+  document.querySelectorAll('#range button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.r===range));
+  $('artH').textContent=d.art;
+  $('art').innerHTML=range==='day'?`<div class="art" style="aspect-ratio:4/3">Today's posture art<br>(image coming)</div>`:`<div class="artgrid">${Array.from({length:range==='week'?7:30},(_,i)=>`<div class="art" style="aspect-ratio:1">${range==='week'?'MTWTFSS'[i]:i+1}</div>`).join('')}</div>`;
+  $('pctN').textContent=d.pct+'%';$('pctSub').textContent=d.ps;$('pctBars').innerHTML=bars(d.ph,100,v=>v+'%',75,[0,75,100],d.px);
+  $('brN').textContent=d.rate!=null?d.rate.toFixed(1)+' / hr':d.br.reduce((a,b)=>a+b,0);$('brSub').textContent=d.bs;{const m=Math.max(...d.br,1),st=m<=5?1:m<=10?2:5,top=Math.ceil(m/st)*st;$('brBars').innerHTML=bars(d.br,top,v=>d.rate!=null?v+' breaks per hour':v+(v===1?' break':' breaks'),0,Array.from({length:top/st+1},(_,i)=>i*st),d.bx)}
+  liveDraw();
+}
+document.querySelectorAll('#range button').forEach(b=>b.addEventListener('click',()=>{range=b.dataset.r;renderDash()}));
+$('dCam').addEventListener('click',()=>{L.cam=!L.cam;if(!L.cam&&L.ses){L.ses=false;clearInterval(dT)}liveDraw()});
+$('dCal').addEventListener('click',()=>{L.cam=true;L.cal=true;liveDraw()});
+$('dSes').addEventListener('click',()=>{clearInterval(dT);if(L.ses)L.ses=false;else{L.cam=true;L.ses=true;L.t=0;dT=setInterval(()=>{L.t++;liveDraw()},1000)}liveDraw()});
+function openTab(n){
+  document.querySelectorAll('.tab').forEach(t=>t.setAttribute('aria-selected',t.dataset.tab===n));
+  document.querySelectorAll('.tabpanel').forEach(p=>p.hidden=p.id!=='p-'+n);
+  if(n==='settings')renderSettings();
+}
+document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>openTab(t.dataset.tab)));
+
+// Dashboard: your settings
+function renderSettings(){
+  $('sFreq').innerHTML=FREQ.map(([v,l,h])=>`<label class="opt"><input type="radio" name="sfreq" value="${v}" ${v===S.freq?'checked':''}><b>${l}</b><span class="hint">${h||'&nbsp;'}</span></label>`).join('');
+  $('sChars').innerHTML=Object.keys(C).map(k=>`<label class="opt"><input type="radio" name="schar" value="${k}" ${k===S.char?'checked':''}>${svg(k)}<b>${C[k][0]}</b></label>`).join('');
+  $('sScore').innerHTML=[['yes','Yes, show it'],['no','No, just my posture art']].map(([v,l])=>`<label class="opt"><input type="radio" name="sscore" value="${v}" ${v===S.score?'checked':''}><b>${l}</b></label>`).join('');
+  $('sCalMsg').textContent=S.cal?`Connected to ${S.cal} (mock).`:'Not connected.';
+  document.querySelectorAll('[data-sg]').forEach(c=>c.checked=!!S[c.dataset.sg]);
+  $('sGP').value=S.gPosture||10;$('sGB').value=S.gBreaks||10;$('sSaved').textContent='';
+}
+$('sFreq').addEventListener('change',e=>S.freq=+e.target.value);
+$('sChars').addEventListener('change',e=>{S.char=e.target.value;renderScore();liveDraw()});
+$('sScore').addEventListener('change',e=>{S.score=e.target.value;liveDraw()});
+document.querySelectorAll('[data-scal]').forEach(b=>b.addEventListener('click',()=>{S.cal=b.dataset.scal;$('sCalMsg').textContent=`Connected to ${S.cal} (mock).`}));
+document.querySelectorAll('[data-sg]').forEach(c=>c.addEventListener('change',()=>S[c.dataset.sg]=c.checked));
+$('sGP').addEventListener('input',e=>S.gPosture=e.target.value);
+$('sGB').addEventListener('input',e=>S.gBreaks=e.target.value);
+$('sSave').addEventListener('click',()=>$('sSaved').textContent='Saved (mock).');
+
+// Dashboard: social
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const FRIENDS=['Maya','Jordan','Sam'];
+const FEED=[{n:'Maya',when:'Today',pct:84,c:[['Jordan','Love the shape today!']]},{n:'Jordan',when:'Yesterday',pct:77,c:[]},{n:'Sam',when:'2 days ago',pct:91,c:[['Maya','91%, nice work.']]}];
+const renderFriends=()=>$('fList').innerHTML=FRIENDS.map(f=>`<li>${esc(f)}</li>`).join('');
+const renderFeed=()=>$('feed').innerHTML=FEED.map((p,i)=>`<article class="card"><div class="row" style="justify-content:space-between"><b>${esc(p.n)}</b><span class="hint">${esc(p.when)}</span></div><div class="art" style="aspect-ratio:4/3;margin:12px 0">${esc(p.n)}'s posture art</div><p style="margin:0 0 8px">${p.pct}% in range</p><ul class="cmts">${p.c.map(([a,t])=>`<li><b>${esc(a)}</b> ${esc(t)}</li>`).join('')}</ul><form class="row" data-i="${i}" style="flex-wrap:nowrap;margin-top:8px"><input type="text" placeholder="Leave a comment" aria-label="Comment on ${esc(p.n)}'s posture art" style="margin:0;flex:1"><button class="btn">Post</button></form></article>`).join('');
+$('feed').addEventListener('submit',e=>{e.preventDefault();const t=e.target.querySelector('input').value.trim();if(!t)return;FEED[+e.target.dataset.i].c.push(['You',t]);renderFeed()});
+$('fAdd').addEventListener('click',()=>{const v=$('fInput').value.trim();if(!v)return;FRIENDS.push(v+' (invited)');$('fInput').value='';$('fMsg').textContent=`Invite sent to ${v} (mock).`;renderFriends()});
+renderFriends();renderFeed();
+
+// Router: #login, #account (the default), the onboarding screens, #session, #dash, #flow.
+function show(){
+  const v=location.hash.slice(1)||'account';
+  const el=$('v-'+v)||$('v-account');
+  document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s===el));
+  const i=FLOW.findIndex(f=>f[0]===v);
+  $('steps').classList.toggle('on',i>=0);
+  if(i>=0){const g=FLOW[i][1];$('bar').innerHTML=GROUPS.map((n,j)=>`<div class="${j<g?'done':j===g?'cur':''}">${n}</div>`).join('');}
+  if(v==='start')summary();
+  if(v==='dash')renderDash();
+  session(v==='session');
+  window.scrollTo(0,0);
+}
+addEventListener('hashchange',show);show();
+}
+</script>
+</body>
+</html>

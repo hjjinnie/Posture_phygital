@@ -7,9 +7,12 @@ picture can stream to a Raspberry Pi's HDMI screen (or a small ESP32-S3 LCD).
 ![The app running on a test photo, with the jello blob selected](docs/app.jpg)
 
 **Pages** (https://posture-buddy.pages.dev, or locally from `serve.py`):
-- `/` (`index.html`): the EMA landing page: the jello blob live, acting out postures, the other visuals (liquid and
-  particle metaball, dandelion) animated the same way, and **Get started here**, which opens the app. Any address with
-  settings in it (`/?display=pi`, a study-key link) goes on to the app.
+- `/` (`index.html`): the EMA landing page: the jello blob live, acting out postures, how EMA works in four steps, the
+  other visuals (liquid and particle metaball, dandelion) animated the same way, and **Create account** / **Log in**.
+  Any address with settings in it (`/?display=pi`, a study-key link) goes on to the app.
+- `/start` (`start.html`): where Create account and Log in lead: a click-through preview of the planned product flow
+  (log in, sign-up and onboarding, set-up, a session, and the dashboard with home, social and settings; `#dash` opens
+  the dashboard). Nothing typed there is saved or sent; there are no accounts yet.
 - `/app` (`app.html`): the research app below (all visuals, calibration, study sessions, the Pi and ESP32 screens).
 - `/chrome` (`chrome.html`): the companion, EMA floating above other windows (Study 2: `/chrome?study=2`).
 - `/dashboard` (`dashboard.html`): the study dashboard.
