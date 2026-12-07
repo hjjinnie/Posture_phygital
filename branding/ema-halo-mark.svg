@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="-20 -20 240 240">
+<defs><filter id="gb" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="8"/></filter><filter id="fb" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="1.5"/></filter><filter id="hb" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation=".8"/></filter>
+<linearGradient id="cg" x1="0.15" y1="0" x2="0.85" y2="1"><stop offset="0" stop-color="#3D6B8C"/><stop offset=".45" stop-color="#3D6B8C" stop-opacity=".7"/><stop offset=".75" stop-color="#3D6B8C" stop-opacity=".55"/><stop offset="1" stop-color="#3D6B8C" stop-opacity=".95"/></linearGradient></defs>
+<circle cx="100" cy="100" r="70" fill="none" stroke="#9AD8CF" stroke-width="20" opacity=".55" filter="url(#gb)"/>
+<circle cx="97" cy="98.5" r="70" fill="none" stroke="#7FB2DE" stroke-width="5" opacity=".9" filter="url(#fb)"/>
+<circle cx="98.2" cy="102" r="70.5" fill="none" stroke="#9AD8CF" stroke-width="4.4" opacity=".95" filter="url(#fb)"/>
+<circle cx="103" cy="101.5" r="70" fill="none" stroke="#EFA77A" stroke-width="5" opacity=".95" filter="url(#fb)"/>
+<circle cx="101.8" cy="98.2" r="69.5" fill="none" stroke="#F3CF8E" stroke-width="3.8" opacity=".85" filter="url(#fb)"/>
+<circle cx="100" cy="100" r="70" fill="none" stroke="url(#cg)" stroke-width="3.4"/>
+<path d="M44.6 57.2 A70 70 0 0 1 128.7 36.2" fill="none" stroke="#3D6B8C" stroke-width="4.6" stroke-linecap="round" filter="url(#hb)"/>
+<path d="M53.4 152.1 A70 70 0 0 1 32.1 117.4" fill="none" stroke="#3D6B8C" stroke-width="4" stroke-linecap="round" opacity=".9" filter="url(#hb)"/>
+</svg>

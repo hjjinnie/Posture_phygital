@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publishes the latest commit to https://posture-buddy.pages.dev (Cloudflare Pages): the static app plus the study
 # data API (functions/, D1 database in wrangler.toml). Uploads committed files only, so data/ and anything uncommitted
-# never leave this Mac, minus the Pi, ESP32 and local-server files the hosted site can't use.
+# never leave this Mac, minus the Pi, ESP32, local-server and brand source files (branding/) the hosted site can't use.
 # Needs Node 18+ (uses Homebrew's node@20 if the default is older).
 #   ./deploy.sh          deploy
 #   ./deploy.sh --dev    run the same bundle locally (wrangler pages dev, local test database) instead
@@ -16,7 +16,7 @@ rm -rf "$OUT/site" "$OUT/functions"; mkdir -p "$OUT/site"
 git archive HEAD | tar -x -C "$OUT/site"
 mv "$OUT/site/functions" "$OUT/functions"
 mv "$OUT/site/wrangler.toml" "$OUT/wrangler.toml"
-rm -rf "$OUT/site/esp32" "$OUT/site/pi" "$OUT/site/serve.py" "$OUT/site/deploy.sh" "$OUT/site/.gitignore"
+rm -rf "$OUT/site/esp32" "$OUT/site/pi" "$OUT/site/serve.py" "$OUT/site/deploy.sh" "$OUT/site/.gitignore" "$OUT/site/branding"
 cd "$OUT"
 if [ "${1:-}" = "--dev" ]; then
   exec npx --yes wrangler@3 pages dev --port "${PORT:-8788}"

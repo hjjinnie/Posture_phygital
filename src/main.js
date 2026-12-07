@@ -71,6 +71,10 @@ async function setVisual(name) {
   if (colours) Visual.setPalette?.(colours);   // before it's built, so its first frame has them
   visual?.dispose();
   visual = app.visual = new Visual($("stage"));
+  if (name === "blob") {   // the blob on the brand's Mist (the EMA device still gets black frames: renderOnBlack)
+    visual.scene.background.setHex(0xD3E3F0); visual.scene.fog?.color.setHex(0xD3E3F0);
+    visual.ground?.material.color.setHex(0xC4D7E6);
+  }
   if (display) { display.visual = visual; display.visualName = name; }
   visual.setTarget(target);
   $("visual").value = name;
@@ -135,7 +139,8 @@ function simRows() {
     shoulders: Math.max(sim.protraction, sim.elevL), protraction: sim.protraction, elev: sim.elevL,
     headRoll: sim.headRoll };
 }
-const sevColor = x => x < 0.33 ? "var(--good)" : x < 0.66 ? "var(--warn)" : "var(--bad)";
+// The score sits on a soft brand pastel: Aura mint when good, Mist in between, Peach when poor (the brand has no red).
+const sevColor = x => x < 0.33 ? "var(--mint)" : x < 0.66 ? "var(--mist)" : "var(--peach)";
 let lastPanel = 0;
 function renderPanel() {
   const p = app.pipeline, on = simOn();
@@ -144,7 +149,7 @@ function renderPanel() {
   for (const r of [...ROWS, ...ALL_ROWS.filter(r => !ROWS.includes(r))]) showRow(r, v ? v[r.k] : null);
   const score = on ? simScore(sim) : s ? s.score : null;
   $("score").textContent = score == null ? "–" : Math.round(score * 100);
-  $("score").style.color = score == null ? "" : sevColor(1 - score);
+  $("score").style.background = score == null ? "" : sevColor(1 - score);
   // health: the slow average; dimmed and "paused" while nobody is in view (it holds its value meanwhile)
   const health = on ? sim.health : p ? p.liveHealth : null;
   const paused = on ? !$("simPresent").checked : !!p && !p.liveSeen;

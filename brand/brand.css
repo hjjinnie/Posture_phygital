@@ -1,0 +1,29 @@
+/* EMA brand (branding/EMA-slides-template-brief.md): shared by every page.
+   Light, airy and calm: Paper backgrounds, Ink text, Deep sky accents, one soft pastel field at a time.
+   No purple, brown, copper or red; no drop shadows, sketched lines or heavy gradients.
+   Font: Avenir Next (on Macs), else Nunito Sans, the closest free match. */
+@import url("https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@200;300;400;500;600;700&display=swap");
+
+:root {
+  --paper: #FBFAF7;      /* default background */
+  --ink: #1F2528;        /* main text */
+  --ink-muted: #596266;  /* secondary text, captions */
+  --sky: #3D6B8C;        /* accent text, links, small labels, the logo's core */
+  --mist: #D3E3F0;       /* primary pastel field */
+  --mint: #CFEEE8;       /* "live" or highlighted moments */
+  --peach: #F9DCC8;      /* warm accent; also gentle warnings (the brand has no red) */
+  --sage: #D9E5DD;       /* supporting pastel field */
+  --hairline: #E2E5E1;   /* dividers and table rules */
+  --white: #FFFFFF;      /* cards sitting on Paper */
+  --sky-deep: #2F5671;   /* Deep sky, pressed/hover */
+  --brand-font: "Avenir Next", "Nunito Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --brand-cover: linear-gradient(135deg, #D3E3F0 0%, #CFEEE8 50%, #F9DCC8 100%);   /* the cover gradient, for heroes only */
+  --radius: 14px;
+}
+
+/* Brand building blocks any page can use. */
+.brand-logo { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none;
+  font-family: var(--brand-font); font-weight: 400; letter-spacing: .32em; font-size: 15px; }
+.brand-logo img { display: block; height: 28px; width: auto; }
+.brand-label { font-family: var(--brand-font); font-weight: 500; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--sky); }
+.brand-display { font-family: var(--brand-font); font-weight: 200; letter-spacing: -.01em; }

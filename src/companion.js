@@ -65,7 +65,7 @@ const NUMBER_KEY = TEST ? "s2.testNumber" : "s2.number";
 const NEUTRAL = { trunk: 0, lateral: 0, head: 0, headRoll: 0, shoulderTilt: 0, protraction: 0, elevL: 0, elevR: 0 };
 const REST = { ...NEUTRAL, wellbeing: 1, confidence: 1, sustain: 0 };       // EMA's resting form: paused, on a break
 const PASSIVE = { ...NEUTRAL, wellbeing: 0.9, confidence: 1, sustain: 0 };  // alive, never reacting to posture
-const BG = 0xf3f5f8;
+const BG = 0xFBFAF7;   // the brand's Paper (brand/brand.css)
 
 const $ = id => document.getElementById(id);
 const video = $("video"), overlay = $("overlay"), octx = overlay.getContext("2d");
@@ -125,26 +125,27 @@ under.querySelector(".goal .go").onclick = () => openQuestionnaire();
 under.querySelector(".goal .x").onclick = () => closeGoal();
 card.append(stage, under);
 const CARD_CSS = `
-  .blob-card { width: 100%; height: 100%; display: flex; flex-direction: column; background: #f3f5f8; overflow: hidden; position: relative;
-    font: 13px/1.25 -apple-system, system-ui, "Segoe UI", sans-serif; color: #1b1f24; }
+  .blob-card { width: 100%; height: 100%; display: flex; flex-direction: column; background: #FBFAF7; overflow: hidden; position: relative;
+    font: 13px/1.25 "Avenir Next", "Nunito Sans", "Segoe UI", system-ui, sans-serif; color: #1F2528; }
   .stage { flex: 1; min-height: 0; position: relative; }
   .stage canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; display: block; }
   .under { flex: none; padding: 4px 8px 8px; display: grid; gap: 6px; justify-items: center; }
   .label { min-height: 22px; display: grid; place-items: center; text-align: center; font-weight: 600; font-size: 13px; }
-  .label.score { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .label.score { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 0 14px; border-radius: 999px; }
   .ctl { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; width: 100%; }
   .ctl[hidden], .goal[hidden] { display: none; }
-  .ctl button, .goal button.go { flex: 1; min-width: 0; font: 600 11.5px -apple-system, system-ui, sans-serif; padding: 6px 4px; border-radius: 7px;
-    border: 1px solid #c9ced6; background: #fff; color: #1b1f24; cursor: pointer; white-space: nowrap; }
+  .ctl button, .goal button.go { flex: 1; min-width: 0; font: 600 11.5px "Avenir Next", "Nunito Sans", "Segoe UI", system-ui, sans-serif; padding: 6px 4px;
+    border-radius: 999px; border: 1px solid #8A9396; background: #FFFFFF; color: #1F2528; cursor: pointer; white-space: nowrap; }
+  .ctl button:hover:not(:disabled) { border-color: #3D6B8C; color: #3D6B8C; }
   .ctl button:disabled { opacity: .45; cursor: default; }
-  .goal { position: absolute; left: 8px; right: 8px; bottom: 8px; background: #eaf1fc; border: 2px solid #3b74d9; border-radius: 10px;
+  .goal { position: absolute; left: 8px; right: 8px; bottom: 8px; background: #CFEEE8; border: 0; border-radius: 14px;
     padding: 10px 10px 8px; display: grid; gap: 5px; justify-items: center; text-align: center; font-size: 12px; }
   .goal .gt { font-size: 13px; }
-  .goal button.go { width: 100%; background: #d6e4fa; border-color: #3b74d9; font-size: 12px; }
-  .goal .x { position: absolute; top: 2px; right: 4px; border: 0; background: none; font-size: 16px; color: #5f6873; cursor: pointer; padding: 2px 6px; }`;
+  .goal button.go { width: 100%; background: #3D6B8C; border-color: #3D6B8C; color: #FFFFFF; font-size: 12px; }
+  .goal .x { position: absolute; top: 2px; right: 4px; border: 0; background: none; font-size: 16px; color: #596266; cursor: pointer; padding: 2px 6px; }`;
 const SIZE = STUDY2 ? { width: 240, height: 300 } : { width: 170, height: 210 };
 document.head.insertAdjacentHTML("beforeend", `<style>${CARD_CSS}
-  .home-box { width: ${SIZE.width}px; height: ${SIZE.height}px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }</style>`);
+  .home-box { width: ${SIZE.width}px; height: ${SIZE.height}px; border-radius: 14px; overflow: hidden; border: 1px solid var(--hairline); }</style>`);
 
 // ---- the floating window (Document Picture-in-Picture) ----
 let pip = null;
@@ -171,7 +172,8 @@ async function openFloat() {
   } catch (e) { status(`Couldn't open the floating window: ${e.message}`, true); return showHome(); }
   const d = pip.document;
   d.title = "EMA";
-  d.head.insertAdjacentHTML("beforeend", `<style>html, body { margin: 0; height: 100%; background: #f3f5f8; overflow: hidden; } ${CARD_CSS}</style>`);
+  d.head.insertAdjacentHTML("beforeend", `<link rel="stylesheet" href="${new URL("brand/brand.css", location.href)}">
+    <style>html, body { margin: 0; height: 100%; background: #FBFAF7; overflow: hidden; } ${CARD_CSS}</style>`);
   d.body.append(card);
   $("home").replaceChildren();
   pip.addEventListener("pagehide", () => { pip = null; showHome(); });
@@ -244,7 +246,8 @@ function renderUnder(L) {
   const { text, score = false } = labelFor(L);
   if (labelEl.textContent !== text) labelEl.textContent = text;
   labelEl.className = score ? "label score" : "label";
-  labelEl.style.color = !score || run.shown == null ? "" : run.shown >= GOOD ? "#2f9e5b" : run.shown >= BAD ? "#b7810f" : "#c8412f";
+  // The score sits on a soft brand pastel: Aura mint when good, Mist in between, Peach when poor (the brand has no red).
+  labelEl.style.background = !score || run.shown == null ? "" : run.shown >= GOOD ? "#CFEEE8" : run.shown >= BAD ? "#D3E3F0" : "#F9DCC8";
   if (STUDY2) {
     const sess = under.querySelector(".sess"), cam = under.querySelector(".cam");
     sess.textContent = session.on ? "End session" : "Start session";

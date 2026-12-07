@@ -10,119 +10,123 @@
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
 } }
 </script>
+<link rel="stylesheet" href="brand/brand.css">
+<link rel="icon" href="brand/ema-mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="brand/apple-touch-icon.png">
 <style>
 /* The landing page's Create account and Log in buttons lead here: a click-through preview of the planned EMA product
    flow (from the "EMA user flow mock" design): log in, create an account, onboarding, set-up, a session, and the
    dashboard (home, social, your settings). Nothing typed here is saved or sent.
    The dashboard's "EMA right now" card is live, as the app (/app): the camera, calibration, a session, the character
    (the app's visuals) and the EMA device over Bluetooth (the Raspberry Pi or the ESP32 screen).
-   VOICE: plain, calm, unbranded: a wireframe the engineer can click through.
-   IDEA: a sign-up flow on paper: black ink, white page, one column.
-   PICTURE: simple line drawings (device, posture, characters) in black.
-   COLOUR and TYPE: white ground, near-black ink, one grey for hints; system sans.
+   BRAND: brand/brand.css (EMA brand brief): Paper ground, Ink text, Deep sky for actions and selections, one soft
+   pastel field at a time; Avenir Next / Nunito Sans; no purple, brown or red, no shadows.
+   PICTURE: simple line drawings (device, posture, characters) in Ink.
    LAYOUT: one column up to 640px for forms, 1040px for the dashboard. */
-:root{color-scheme:light;--ink:#111;--soft:#666;--line:#d6d6d6;--fill:#f4f4f4}
+:root{color-scheme:light;--soft:var(--ink-muted);--line:var(--hairline);--fill:var(--mist);--edge:#8A9396}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 var(--brand-font);overflow-x:clip}
 a{color:inherit}
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px max(5vw,16px);border-bottom:1px solid var(--line)}
-.brand{font-weight:700;font-size:20px;text-decoration:none;letter-spacing:.02em}
+.brand img{display:block;height:30px;width:auto}
 header nav{display:flex;gap:8px;flex-wrap:wrap}
 .preview{padding:10px max(5vw,16px);background:var(--fill);border-bottom:1px solid var(--line);font-size:14px;color:var(--ink)}
 main{padding:clamp(24px,4vw,56px) max(5vw,16px) 64px}
 .view{display:none;max-width:640px;margin:0 auto}
 .view.on{display:block}
 .wide{max-width:1040px}
-h1{font-size:clamp(28px,4vw,40px);line-height:1.1;margin:0 0 12px;text-wrap:balance}
-h2{font-size:20px;line-height:1.25;margin:32px 0 8px}
+h1{font-weight:200;font-size:clamp(30px,4vw,44px);line-height:1.12;letter-spacing:-.01em;margin:0 0 12px;text-wrap:balance}
+h2{font-weight:600;font-size:19px;line-height:1.25;margin:32px 0 8px}
 h3{font-size:17px;margin:0 0 4px}
 p{margin:0 0 14px;max-width:62ch}
 .hint,.mock{color:var(--soft);font-size:14px}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border:1.5px solid var(--ink);border-radius:8px;background:#fff;color:var(--ink);font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
-.btn.pri{background:var(--ink);color:#fff}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 22px;border:1px solid var(--edge);border-radius:999px;background:var(--white);color:var(--ink);font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
+.btn.pri{background:var(--sky);border-color:var(--sky);color:var(--white)}
+.btn:hover{border-color:var(--sky);color:var(--sky)}.btn.pri:hover{background:var(--sky-deep);color:var(--white)}
 .btn.sm{min-height:36px;padding:0 14px;font-size:15px}
-.btn:focus-visible,input:focus-visible,textarea:focus-visible,.opt:focus-within{outline:3px solid #000;outline-offset:2px}
+.btn:focus-visible,input:focus-visible,textarea:focus-visible,.opt:focus-within{outline:2px solid var(--sky);outline-offset:2px}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 .navb{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:32px;padding-top:20px;border-top:1px solid var(--line)}
 label.f{display:block;margin:0 0 16px;font-weight:600}
 label.f span{display:block;font-weight:400;color:var(--soft);font-size:14px}
-input[type=text],input[type=email],input[type=password],input[type=number],textarea{display:block;width:100%;margin-top:6px;min-height:44px;padding:10px 12px;border:1.5px solid #999;border-radius:8px;font:inherit;font-size:16px;background:#fff;color:var(--ink)}
+input[type=text],input[type=email],input[type=password],input[type=number],textarea{display:block;width:100%;margin-top:6px;min-height:44px;padding:10px 12px;border:1px solid var(--edge);border-radius:10px;font:inherit;font-size:16px;background:var(--white);color:var(--ink)}
 textarea{min-height:88px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
 .scale{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:8px}
 .scale label{position:relative}
 .scale input,.opt input{position:absolute;opacity:0}
-.scale span{display:flex;align-items:center;justify-content:center;height:44px;border:1.5px solid #999;border-radius:8px;font-weight:600}
-.scale input:checked+span{background:var(--ink);color:#fff;border-color:var(--ink)}
-.scale input:focus-visible+span{outline:3px solid #000;outline-offset:2px}
+.scale span{display:flex;align-items:center;justify-content:center;height:44px;border:1px solid var(--edge);border-radius:10px;font-weight:600;background:var(--white)}
+.scale input:checked+span{background:var(--sky);color:var(--white);border-color:var(--sky)}
+.scale input:focus-visible+span{outline:2px solid var(--sky);outline-offset:2px}
 .slider{display:flex;align-items:center;gap:16px;margin-top:8px}
-.slider input{flex:1;height:44px;margin:0;accent-color:#111;cursor:pointer}
+.slider input{flex:1;height:44px;margin:0;accent-color:var(--sky);cursor:pointer}
 .ticks{display:flex;justify-content:space-between;padding:0 4px;color:var(--soft);font-size:13px;font-weight:400}
 .ends{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;color:var(--soft);font-size:14px;font-weight:400;margin-top:4px}
 .opts{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));margin:10px 0 0}
-.opt{position:relative;display:block;border:1.5px solid var(--line);border-radius:10px;padding:12px;cursor:pointer;font-weight:400}
-.opt:has(input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.opt{position:relative;display:block;border:1px solid var(--line);border-radius:14px;background:var(--white);padding:12px;cursor:pointer;font-weight:400}
+.opt:has(input:checked){border-color:var(--sky);box-shadow:inset 0 0 0 1.5px var(--sky);background:var(--mint)}
 .opt svg{display:block;width:100%;height:96px;margin-bottom:6px}
 .opt b{display:block}
 .chk{display:flex;gap:10px;align-items:flex-start;margin:8px 0;font-weight:400}
-.chk input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:#111}
+.chk input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--sky)}
 .steps{max-width:640px;margin:0 auto 28px;display:none}
 .steps.on{display:block}
 .bar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 .bar div{font-size:13px;color:var(--soft);padding-top:8px;border-top:4px solid var(--line)}
-.bar .done{border-color:#999}
-.bar .cur{border-color:var(--ink);color:var(--ink);font-weight:700}
+.bar .done{border-color:var(--mist)}
+.bar .cur{border-color:var(--sky);color:var(--sky);font-weight:600}
 .sub{font-size:14px;color:var(--soft);margin-top:10px}
-.box{border:1.5px solid var(--line);border-radius:12px;padding:20px;margin:16px 0}
+.box{border:1px solid var(--line);border-radius:var(--radius);background:var(--white);padding:20px;margin:16px 0}
 .fig{display:block;width:100%;height:auto;margin:8px 0 16px}
-.cam{position:relative;aspect-ratio:4/3;max-width:420px;margin:0 auto;border:1.5px solid var(--ink);border-radius:12px;display:flex;align-items:center;justify-content:center;background:var(--fill);overflow:hidden}
+.cam{position:relative;aspect-ratio:4/3;max-width:420px;margin:0 auto;border:1px solid var(--line);border-radius:var(--radius);display:flex;align-items:center;justify-content:center;background:var(--fill);overflow:hidden}
 .cam svg{position:absolute;inset:0;width:100%;height:100%}
-.cam .msg{position:relative;background:#fff;border:1px solid var(--line);padding:6px 12px;border-radius:999px;font-size:14px;font-weight:600}
-.count{font-size:64px;font-weight:700;line-height:1}
+.cam .msg{position:relative;background:var(--white);border:1px solid var(--line);padding:6px 12px;border-radius:999px;font-size:14px;font-weight:600}
+.count{font-size:64px;font-weight:200;color:var(--sky);line-height:1}
 .session{text-align:center}
 .session svg{width:min(260px,70vw);height:auto}
-.big{font-size:clamp(40px,8vw,64px);font-weight:700;line-height:1}
+.big{font-size:clamp(40px,8vw,64px);font-weight:200;line-height:1}
 .stats{display:flex;justify-content:center;gap:32px;flex-wrap:wrap;margin:20px 0}
 .stats div{font-size:14px;color:var(--soft)}.stats b{display:block;font-size:22px;color:var(--ink)}
 .map ul{margin:4px 0 8px;padding-left:22px}.map li{margin:4px 0}
-.card{border:1.5px solid var(--line);border-radius:12px;padding:20px}
+.card{border:1px solid var(--line);border-radius:var(--radius);background:var(--white);padding:20px}
 .card h3{margin-bottom:8px}
 .dgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .live{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:24px;align-items:start}
-.emabox{position:relative;aspect-ratio:4/5;border-radius:12px;overflow:hidden;background:#12171c}
+.emabox{position:relative;aspect-ratio:4/5;border-radius:var(--radius);overflow:hidden;background:var(--mist)}
 .emabox>.host{position:absolute;inset:0}
+.emabox.dark{background:#000}
 .emabox canvas{display:block}
-.emabox video{position:absolute;right:8px;bottom:8px;width:34%;aspect-ratio:4/3;object-fit:cover;transform:scaleX(-1);border-radius:6px;border:1.5px solid #fff;background:#000;display:none}
+.emabox video{position:absolute;right:8px;bottom:8px;width:34%;aspect-ratio:4/3;object-fit:cover;transform:scaleX(-1);border-radius:6px;border:1.5px solid var(--white);background:#000;display:none}
 .emabox video.on{display:block}
-.emabox .say{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:rgba(255,255,255,.92);color:var(--ink);border-radius:999px;padding:4px 12px;font-size:14px;font-weight:600;white-space:nowrap}
+.emabox .say{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:rgba(251,250,247,.92);color:var(--ink);border-radius:999px;padding:4px 12px;font-size:14px;font-weight:600;white-space:nowrap}
 .emabox .say:empty{display:none}
 .pick{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-.pick button{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:14px;cursor:pointer;color:var(--ink)}
-.pick button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:#fff}
-select.sel{min-height:44px;border:1.5px solid #999;border-radius:8px;padding:0 10px;font:inherit;background:#fff;color:var(--ink)}
+.pick button{border:1px solid var(--line);background:var(--white);border-radius:999px;padding:6px 12px;font:inherit;font-size:14px;cursor:pointer;color:var(--ink)}
+.pick button[aria-pressed=true]{border-color:var(--sky);background:var(--sky);color:var(--white)}
+select.sel{min-height:44px;border:1px solid var(--edge);border-radius:10px;padding:0 10px;font:inherit;background:var(--white);color:var(--ink)}
 .live h3.lbl{margin:18px 0 0;font-size:14px;color:var(--soft);font-weight:600}
 .toprow{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:16px}
 @media(max-width:900px){.toprow{grid-template-columns:minmax(0,1fr)}}
 .tabs{display:flex;gap:20px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:8px 0 28px}
 .tab{background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-1px;padding:10px 2px;min-height:44px;font:inherit;font-weight:600;color:var(--soft);cursor:pointer}
-.tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
-.tab:focus-visible,.seg button:focus-visible{outline:3px solid #000;outline-offset:2px}
-.seg{display:inline-flex;border:1.5px solid var(--ink);border-radius:8px;overflow:hidden}
-.seg button{border:0;background:#fff;color:var(--ink);padding:0 16px;min-height:40px;font:inherit;font-weight:600;cursor:pointer}
-.seg button+button{border-left:1.5px solid var(--ink)}
-.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
-.art{border:1.5px dashed #999;border-radius:8px;background:var(--fill);display:flex;align-items:center;justify-content:center;text-align:center;color:var(--soft);font-size:13px;padding:4px}
+.tab[aria-selected=true]{color:var(--sky);border-bottom-color:var(--sky)}
+.tab:focus-visible,.seg button:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+.seg{display:inline-flex;border:1px solid var(--sky);border-radius:999px;overflow:hidden}
+.seg button{border:0;background:var(--white);color:var(--ink);padding:0 16px;min-height:40px;font:inherit;font-weight:600;cursor:pointer}
+.seg button+button{border-left:1px solid var(--sky)}
+.seg button[aria-pressed=true]{background:var(--sky);color:var(--white)}
+.art{border:0;border-radius:10px;background:var(--fill);display:flex;align-items:center;justify-content:center;text-align:center;color:var(--soft);font-size:13px;padding:4px}
 .artgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
-.bars{position:relative;display:flex;align-items:flex-end;gap:6px;height:140px;margin-top:12px;border-bottom:1.5px solid var(--ink)}
-.bars div{flex:1;background:var(--ink);border-radius:3px 3px 0 0}
-.bars div.lo{background:#bbb}
-.bars .thr{position:absolute;left:0;right:0;border-top:1.5px dashed #999}
+.bars{position:relative;display:flex;align-items:flex-end;gap:6px;height:140px;margin-top:12px;border-bottom:1px solid var(--ink-muted)}
+.bars div{flex:1;background:var(--sky);border-radius:4px 4px 0 0}
+.bars div.lo{background:var(--mist)}
+.bars .thr{position:absolute;left:0;right:0;border-top:1px dashed var(--ink-muted)}
 .chart{display:flex;gap:8px}.chart>div:last-child{flex:1;min-width:0}
 .yax{position:relative;flex:none;width:28px;height:140px;margin-top:12px;font-size:12px;color:var(--soft)}.yax span{position:absolute;right:0;transform:translateY(50%);line-height:1}
 .blabels{display:flex;gap:6px;margin-top:4px}.blabels span{flex:1;text-align:center;font-size:12px;color:var(--soft)}
 .ins{margin:8px 0 0;padding-left:20px}.ins li{margin:6px 0}
-.days{display:flex;gap:8px;flex-wrap:wrap}.days span{width:40px;height:40px;border-radius:50%;border:1.5px solid var(--ink);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:14px}.days .on{background:var(--ink);color:#fff}
-.flist{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:12px 0 0}.flist li{border:1.5px solid var(--line);border-radius:999px;padding:4px 12px;font-size:14px}
+.days{display:flex;gap:8px;flex-wrap:wrap}.days span{width:40px;height:40px;border-radius:50%;border:1px solid var(--edge);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:14px;background:var(--white)}.days .on{background:var(--sky);border-color:var(--sky);color:var(--white)}
+.flist{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:12px 0 0}.flist li{border:1px solid var(--line);background:var(--white);border-radius:999px;padding:4px 12px;font-size:14px}
 #feed{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
 .cmts{list-style:none;padding:0;margin:0;font-size:14px}.cmts li{padding:6px 0;border-top:1px solid var(--line)}
 footer{border-top:1px solid var(--line);padding:18px max(5vw,16px);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:14px;color:var(--soft)}
@@ -133,7 +137,7 @@ footer nav{display:flex;gap:16px;flex-wrap:wrap}
 </head>
 <body>
 <header>
-  <a class="brand" href="./">EMA</a>
+  <a class="brand" href="./" aria-label="EMA home"><img src="brand/ema-logo-horizontal.png" alt="EMA"></a>
   <nav><a class="btn sm" href="#dash">Dashboard</a><a class="btn sm" href="#login">Log in</a><a class="btn sm pri" href="#account">Create account</a></nav>
 </header>
 <div class="preview" role="note">Preview of EMA: accounts aren't available yet, and nothing you type here is saved or sent. To use EMA now, <a href="chrome.html">open it in your browser</a>.</div>
@@ -169,25 +173,25 @@ footer nav{display:flex;gap:16px;flex-wrap:wrap}
   <h1>What is good posture?</h1>
   <p>Good posture is a stack: ears over shoulders, shoulders over hips. It is not about sitting rigidly; it is about returning to a balanced position often.</p>
   <svg class="fig" viewBox="0 0 340 230" role="img" aria-label="Side view of a person sitting well at a desk">
-    <g fill="none" stroke="#111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M20 212h300"/><path d="M180 140h140M300 140v72"/><path d="M276 58v56M266 114h20M276 114v26" /><rect x="272" y="50" width="10" height="66" rx="3" fill="#111"/>
+    <g fill="none" stroke="#1F2528" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 212h300"/><path d="M180 140h140M300 140v72"/><path d="M276 58v56M266 114h20M276 114v26" /><rect x="272" y="50" width="10" height="66" rx="3" fill="#1F2528"/>
       <path d="M62 82l6 70h80M86 152v60M70 212h34"/>
       <circle cx="112" cy="58" r="15"/><path d="M110 74 102 148M102 148h64l6 60h20M106 90l22 40h52"/>
     </g>
-    <path d="M106 34v122" stroke="#111" stroke-width="1.5" stroke-dasharray="5 5"/>
-    <path d="M127 56h140" stroke="#999" stroke-width="1.5" stroke-dasharray="3 5"/>
+    <path d="M106 34v122" stroke="#1F2528" stroke-width="1.5" stroke-dasharray="5 5"/>
+    <path d="M127 56h140" stroke="#8A9396" stroke-width="1.5" stroke-dasharray="3 5"/>
   </svg>
   <h2>Movement breaks matter</h2>
   <svg class="fig" viewBox="0 0 340 200" role="img" aria-label="A person gets up from their chair and stretches, arms raised, for 30 seconds">
-    <g fill="none" stroke="#111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <g fill="none" stroke="#1F2528" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
       <path d="M20 186h300"/>
       <path d="M40 130h60M46 130v56M94 130v56M40 130V70"/>
       <circle cx="70" cy="58" r="13"/><path d="M68 72 64 126h44v60M66 88l20 26h14"/>
       <circle cx="260" cy="50" r="13"/><path d="M260 64v62M260 126l-14 60M260 126l14 60M260 78l-20-40M260 78l20-40"/>
     </g>
-    <path d="M130 104C158 72 190 72 214 100" fill="none" stroke="#111" stroke-width="1.5" stroke-dasharray="5 5"/>
-    <path d="M204 98l10 2-2-10" fill="none" stroke="#111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <text x="172" y="64" text-anchor="middle" font-size="14" fill="#666" font-family="system-ui,sans-serif">30 sec</text>
+    <path d="M130 104C158 72 190 72 214 100" fill="none" stroke="#1F2528" stroke-width="1.5" stroke-dasharray="5 5"/>
+    <path d="M204 98l10 2-2-10" fill="none" stroke="#1F2528" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="172" y="64" text-anchor="middle" font-size="14" fill="#596266" font-family="Avenir Next, Nunito Sans, system-ui, sans-serif">30 sec</text>
   </svg>
   <p>Holding any position too long stiffens your back, neck and shoulders. Your best posture is your next one.</p>
   <p>We encourage short, frequent movement breaks and dynamic rather than static good posture.</p>
@@ -253,7 +257,7 @@ footer nav{display:flex;gap:16px;flex-wrap:wrap}
   <h1>Put the device on your computer</h1>
   <p>Stand EMA beside your screen, where you can see it without turning your head. Connect it to your computer with the cable, or turn on Bluetooth.</p>
   <svg class="fig" viewBox="0 0 420 200" role="img" aria-label="Device placed to the right of the laptop screen">
-    <g fill="none" stroke="#111" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <g fill="none" stroke="#1F2528" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
       <rect x="30" y="20" width="230" height="140" rx="10"/><path d="M10 172h270l-12 12H22z"/>
       <rect x="300" y="78" width="80" height="94" rx="12"/><rect x="312" y="90" width="56" height="52" rx="6" stroke-width="1.5"/><path d="M340 172v12M320 184h40"/>
       <path d="M300 160C288 176 288 182 276 176" stroke-width="1.5" stroke-dasharray="4 4"/>
@@ -333,7 +337,7 @@ footer nav{display:flex;gap:16px;flex-wrap:wrap}
       </div>
     </div>
     <div class="card"><h3>Streak</h3>
-      <div class="row" style="flex-wrap:nowrap;gap:16px;margin:8px 0 14px"><svg viewBox="0 0 100 100" width="110" height="110" style="flex:none" role="img" aria-label="4 of 5 days this week"><g fill="none" stroke-width="10"><path d="M52.8 10.1A40 40 0 0 1 87.1 35.0" stroke="#111"/><path d="M88.8 40.3A40 40 0 0 1 75.7 80.6" stroke="#111"/><path d="M71.2 83.9A40 40 0 0 1 28.8 83.9" stroke="#111"/><path d="M24.3 80.6A40 40 0 0 1 11.2 40.3" stroke="#111"/><path d="M12.9 35.0A40 40 0 0 1 47.2 10.1" stroke="#d6d6d6"/></g><text x="50" y="54" text-anchor="middle" font-size="22" font-weight="700" fill="#111" font-family="system-ui,sans-serif">4/5</text><text x="50" y="69" text-anchor="middle" font-size="10" fill="#666" font-family="system-ui,sans-serif">days</text></svg><p style="margin:0"><b>4 of 5 days</b> this week<br><b>3 weeks</b> in a row</p></div>
+      <div class="row" style="flex-wrap:nowrap;gap:16px;margin:8px 0 14px"><svg viewBox="0 0 100 100" width="110" height="110" style="flex:none" role="img" aria-label="4 of 5 days this week"><g fill="none" stroke-width="10"><path d="M52.8 10.1A40 40 0 0 1 87.1 35.0" stroke="#3D6B8C"/><path d="M88.8 40.3A40 40 0 0 1 75.7 80.6" stroke="#3D6B8C"/><path d="M71.2 83.9A40 40 0 0 1 28.8 83.9" stroke="#3D6B8C"/><path d="M24.3 80.6A40 40 0 0 1 11.2 40.3" stroke="#3D6B8C"/><path d="M12.9 35.0A40 40 0 0 1 47.2 10.1" stroke="#E2E5E1"/></g><text x="50" y="54" text-anchor="middle" font-size="22" font-weight="700" fill="#1F2528" font-family="Avenir Next, Nunito Sans, system-ui, sans-serif">4/5</text><text x="50" y="69" text-anchor="middle" font-size="10" fill="#596266" font-family="Avenir Next, Nunito Sans, system-ui, sans-serif">days</text></svg><p style="margin:0"><b>4 of 5 days</b> this week<br><b>3 weeks</b> in a row</p></div>
       <div class="days" role="img" aria-label="This week you used EMA for an hour on Monday, Tuesday, Thursday and Friday"><span class="on">M</span><span class="on">T</span><span>W</span><span class="on">T</span><span class="on">F</span><span>S</span><span>S</span></div>
       <p class="hint" style="margin:12px 0 0">A day counts when you use EMA for at least 1 hour. Reach 5 days in a week to keep your streak going.</p>
     </div>
@@ -429,12 +433,12 @@ const S=window.emaPrefs={freq:25,char:'blob',score:'yes',pain:'',cal:''};   // t
 const FLOW=[['account',0,'Your information'],['posture',1,'What good posture looks like'],['goals',2,'Your posture'],['breaks',3,'Movement breaks, character and score'],['device',4,'Put the device on your computer'],['camera',4,'Start camera'],['calibrate',4,'Calibrate'],['start',4,'Start session']];
 const GROUPS=['Create account','Good posture','Your posture','Customize','Connect EMA'];
 const C={
-  blob:['Jello blob','<path d="M22 72C16 46 32 24 50 24s34 22 28 48c-3 10-53 10-56 0z" fill="none" stroke="#111" stroke-width="3"/><circle cx="42" cy="52" r="3"/><circle cx="58" cy="52" r="3"/><path d="M43 61q7 6 14 0" fill="none" stroke="#111" stroke-width="2.5" stroke-linecap="round"/>'],
+  blob:['Jello blob','<path d="M22 72C16 46 32 24 50 24s34 22 28 48c-3 10-53 10-56 0z" fill="none" stroke="#1F2528" stroke-width="3"/><circle cx="42" cy="52" r="3"/><circle cx="58" cy="52" r="3"/><path d="M43 61q7 6 14 0" fill="none" stroke="#1F2528" stroke-width="2.5" stroke-linecap="round"/>'],
   'ema-liquid':['Liquid metaball','<circle cx="50" cy="58" r="20"/><circle cx="33" cy="40" r="12"/><circle cx="67" cy="38" r="10"/><circle cx="64" cy="76" r="9"/><circle cx="40" cy="58" r="12"/>'],
   'ema-grain':['Particle metaball',(()=>{let s='';for(let i=0;i<70;i++){const a=i*2.399,r=Math.sqrt(i/70)*30,x=50+Math.cos(a)*r,y=52+Math.sin(a)*r*0.9;s+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2"/>`}return s})()],
-  'ema-dandelion':['Dandelion',(()=>{let s='<path d="M50 92V48" stroke="#111" stroke-width="2.5"/>';for(let i=0;i<16;i++){const a=i/16*Math.PI*2,x=50+Math.cos(a)*24,y=36+Math.sin(a)*24;s+=`<path d="M50 36L${x.toFixed(1)} ${y.toFixed(1)}" stroke="#111" stroke-width="1.2"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2"/>`}return s+'<circle cx="50" cy="36" r="3"/>'})()]
+  'ema-dandelion':['Dandelion',(()=>{let s='<path d="M50 92V48" stroke="#1F2528" stroke-width="2.5"/>';for(let i=0;i<16;i++){const a=i/16*Math.PI*2,x=50+Math.cos(a)*24,y=36+Math.sin(a)*24;s+=`<path d="M50 36L${x.toFixed(1)} ${y.toFixed(1)}" stroke="#1F2528" stroke-width="1.2"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2"/>`}return s+'<circle cx="50" cy="36" r="3"/>'})()]
 };
-const svg=(k,lbl)=>`<svg viewBox="0 0 100 100" role="img" aria-label="${lbl||C[k][0]}"><g fill="#111">${C[k][1]}</g></svg>`;
+const svg=(k,lbl)=>`<svg viewBox="0 0 100 100" role="img" aria-label="${lbl||C[k][0]}"><g fill="#1F2528">${C[k][1]}</g></svg>`;
 const $=id=>document.getElementById(id);
 
 // Back pain scale
@@ -463,7 +467,7 @@ document.querySelectorAll('[data-pct]').forEach(el=>{const upd=()=>el.setAttribu
 document.querySelector('[data-k=hours]').addEventListener('input',e=>e.target.setAttribute('aria-valuetext',e.target.value==='10'?'10 or more':e.target.value));
 
 // Camera and calibration mocks
-const person='<svg viewBox="0 0 400 300" aria-hidden="true"><g fill="none" stroke="#111" stroke-width="3"><circle cx="200" cy="120" r="44"/><path d="M90 300c6-70 52-104 110-104s104 34 110 104"/></g><path d="M40 40h30M40 40v30M360 40h-30M360 40v30M40 260h30M40 260v-30M360 260h-30M360 260v-30" stroke="#111" stroke-width="3"/></svg>';
+const person='<svg viewBox="0 0 400 300" aria-hidden="true"><g fill="none" stroke="#1F2528" stroke-width="3"><circle cx="200" cy="120" r="44"/><path d="M90 300c6-70 52-104 110-104s104 34 110 104"/></g><path d="M40 40h30M40 40v30M360 40h-30M360 40v30M40 260h30M40 260v-30M360 260h-30M360 260v-30" stroke="#1F2528" stroke-width="3"/></svg>';
 let camOn=false;
 function setCam(){for(const id of['cam1','cam2']){const c=$(id);const m=c.querySelector('.msg');c.querySelectorAll('svg').forEach(s=>s.remove());if(camOn)c.insertAdjacentHTML('afterbegin',person);if(id==='cam1')m.textContent=camOn?"Camera on: you're in view":'Camera off'}$('camBtn').textContent=camOn?'Camera on':'Allow camera'}
 $('camBtn').addEventListener('click',()=>{camOn=true;setCam()});
@@ -608,6 +612,10 @@ async function setCharacter(name) {
   const v = live.visual = new Visual($("dChar"), { maxPixels: 400_000 });
   if (v.controls) v.controls.enabled = false;   // scrolling the page over it should scroll
   if (v.ground) v.ground.visible = false;
+  // The blob floats on the brand's Mist; the metaballs and dandelion are made for the hologram's black screen.
+  // (The Bluetooth device still gets black frames: the blob draws those with renderOnBlack.)
+  if (name === "blob") { v.scene.background.setHex(0xD3E3F0); v.scene.fog?.color.setHex(0xD3E3F0); }
+  $("dChar").parentElement.classList.toggle("dark", name !== "blob");
   if (live.display) Object.assign(live.display, { visual: v, visualName: name, colours: bytesOf(name) });
 }
 addEventListener("ema:dash", () => setCharacter(P.char));
