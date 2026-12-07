@@ -116,6 +116,7 @@ select.sel{min-height:44px;border:1px solid var(--edge);border-radius:10px;paddi
 .seg button+button{border-left:1px solid var(--sky)}
 .seg button[aria-pressed=true]{background:var(--sky);color:var(--white)}
 .art{border:0;border-radius:10px;background:var(--fill);display:flex;align-items:center;justify-content:center;text-align:center;color:var(--soft);font-size:13px;padding:4px}
+.artimg{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:10px;background:#08090b}
 .artgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
 .bars{position:relative;display:flex;align-items:flex-end;gap:6px;height:140px;margin-top:12px;border-bottom:1px solid var(--ink-muted)}
 .bars div{flex:1;background:var(--sky);border-radius:4px 4px 0 0}
@@ -503,7 +504,7 @@ function renderDash(){
   const d=D[range];
   document.querySelectorAll('#range button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.r===range));
   $('artH').textContent=d.art;
-  $('art').innerHTML=range==='day'?`<div class="art" style="aspect-ratio:4/3">Today's posture art<br>(image coming)</div>`:`<div class="artgrid">${Array.from({length:range==='week'?7:30},(_,i)=>`<div class="art" style="aspect-ratio:1">${range==='week'?'MTWTFSS'[i]:i+1}</div>`).join('')}</div>`;
+  $('art').innerHTML=range==='day'?`<img class="artimg" src="img/posture-art-today.jpg" width="1600" height="1200" alt="Today's posture art: a dandelion chronocyclegraph, every pose of the day overlaid from one root. The brightest stem stands upright; a fan of fainter stems bends forward into slumps, down to the deepest at a score of 30.">`:`<div class="artgrid">${Array.from({length:range==='week'?7:30},(_,i)=>`<div class="art" style="aspect-ratio:1">${range==='week'?'MTWTFSS'[i]:i+1}</div>`).join('')}</div>`;
   $('pctN').textContent=d.pct+'%';$('pctSub').textContent=d.ps;$('pctBars').innerHTML=bars(d.ph,100,v=>v+'%',75,[0,75,100],d.px);
   $('brN').textContent=d.rate!=null?d.rate.toFixed(1)+' / hr':d.br.reduce((a,b)=>a+b,0);$('brSub').textContent=d.bs;{const m=Math.max(...d.br,1),st=m<=5?1:m<=10?2:5,top=Math.ceil(m/st)*st;$('brBars').innerHTML=bars(d.br,top,v=>d.rate!=null?v+' breaks per hour':v+(v===1?' break':' breaks'),0,Array.from({length:top/st+1},(_,i)=>i*st),d.bx)}
 }
