@@ -65,6 +65,10 @@ if (location.search || /(^#|&)key=/.test(location.hash)) location.replace("app.h
     background: rgba(251, 250, 247, .9); font-size: 15px; font-weight: 500; white-space: nowrap; color: var(--ink); }
   .chip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--sky); margin-right: 9px; vertical-align: 1px; }
 
+  /* The film: EMA on a desk, under How it works */
+  section.film { padding: clamp(40px, 6vw, 72px) 0; border-top: 1px solid var(--hairline); text-align: center; }
+  .film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 22px; background: #000; }
+
   section.more { padding: clamp(40px, 6vw, 72px) 0 clamp(48px, 7vw, 88px); border-top: 1px solid var(--hairline); text-align: center; }
   h2 { font-family: var(--brand-font); font-weight: 300; font-size: clamp(26px, 3vw, 34px); margin: 0 0 10px; }
   .sub { color: var(--ink-muted); margin: 0 auto 36px; max-width: 58ch; }
@@ -123,6 +127,15 @@ if (location.search || /(^#|&)key=/.test(location.hash)) location.replace("app.h
     <li><h3>Your character mirrors you</h3></li>
     <li><h3>See and share your posture art</h3></li>
   </ol>
+
+  <section class="film" aria-labelledby="filmH">
+    <h2 id="filmH">See EMA in action</h2>
+    <p class="sub">A short film of EMA on a desk: the device beside the screen, and the character responding as you sit.</p>
+    <video controls playsinline preload="metadata" poster="media/ema-film-poster.jpg" width="1024" height="576">
+      <source src="media/ema-film.mp4" type="video/mp4">
+      Your browser can't play this video. <a href="media/ema-film.mp4">Download the film</a> instead.
+    </video>
+  </section>
 
   <section class="more">
     <h2>Other artistic options</h2>
