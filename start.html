@@ -117,6 +117,8 @@ select.sel{min-height:44px;border:1px solid var(--edge);border-radius:10px;paddi
 .seg button[aria-pressed=true]{background:var(--sky);color:var(--white)}
 .art{border:0;border-radius:10px;background:var(--fill);display:flex;align-items:center;justify-content:center;text-align:center;color:var(--soft);font-size:13px;padding:4px}
 .artimg{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:10px;background:#08090b}
+.wk{margin:0;text-align:center;font-size:12px;color:var(--soft)}
+.wk img{display:block;width:100%;height:auto;aspect-ratio:1;object-fit:cover;object-position:45% 50%;border-radius:8px;background:#060606;margin-bottom:4px}
 .artgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
 .bars{position:relative;display:flex;align-items:flex-end;gap:6px;height:140px;margin-top:12px;border-bottom:1px solid var(--ink-muted)}
 .bars div{flex:1;background:var(--sky);border-radius:4px 4px 0 0}
@@ -493,10 +495,15 @@ function session(on){
 // Dashboard
 const HRS=['9a','10','11','12p','1','2','3','4','5'];
 const D={
-  day:{art:"Today's posture art",pct:81,ps:'Today, by time of day.',ph:[88,90,86,80,78,66,72,81,84],bs:'Today, breaks in each hour.',br:[0,1,1,0,1,0,1,1,0]},
-  week:{art:"This week's posture art",pct:79,ps:'Each day this week.',ph:[82,80,74,84,79,76,81],px:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],bs:'Average breaks per hour of EMA use this week. Bars show each day.',br:[1.2,1.0,0.8,1.3,1.1,0.7,0.9],rate:1.0,bx:['Mon','Tue','Wed','Thu','Fri','Sat','Sun']},
+  day:{art:"Today's posture art",pct:78,ps:'Today, by time of day.',ph:[85,87,83,77,75,63,69,78,81],bs:'Today, breaks in each hour.',br:[0,1,1,0,1,0,1,1,0]},
+  week:{art:"This week's posture art",pct:57,ps:'Each day this week.',ph:[62,54,36,25,45,96,78],px:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],bs:'Average breaks per hour of EMA use this week. Bars show each day.',br:[1.2,1.0,0.8,1.3,1.1,0.7,0.9],rate:1.0,bx:['Mon','Tue','Wed','Thu','Fri','Sat','Sun']},
   month:{art:"This month's posture art",pct:78,ps:'Average for each of the last 4 weeks.',ph:[76,77,79,80],px:['Week 1','Week 2','Week 3','Week 4'],bs:'Average breaks per hour of EMA use this month. Bars show each week.',br:[0.8,0.9,0.9,1.0],rate:0.9,bx:['Week 1','Week 2','Week 3','Week 4']}
 };
+// Posture art (sample): a long exposure of the dandelion's stem from its one root, gold where posture was in range,
+// warming to red as it drifted. Today is Sunday, the last day of the week.
+const DAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const WEEK_ART=['mon','tue','wed','thu','fri','sat','sun'].map((d,i)=>`img/posture-art/week-${i+1}-${d}.jpg`);
+const ART_ALT=(whose,pct)=>`${whose} posture art: light traces of the dandelion's stem sweeping from its root, gold where posture was in range and warming to red where it drifted. ${pct}% in range.`;
 let range='day';
 const bars0=(vals,max,fmt,thr,labs=HRS)=>`<div class="bars" role="img" aria-label="${labs.map((h,i)=>h+': '+fmt(vals[i])).join(', ')}">${thr?`<i class="thr" style="bottom:${thr/max*100}%"></i>`:''}${vals.map((v,i)=>`<div class="${thr&&v<thr?'lo':''}" style="height:${v?Math.max(v/max*100,2):0}%" title="${labs[i]}: ${fmt(v)}"></div>`).join('')}</div><div class="blabels" aria-hidden="true">${labs.map(h=>`<span>${h}</span>`).join('')}</div>`;
 const bars=(vals,max,fmt,thr,ticks,labs)=>`<div class="chart"><div class="yax" aria-hidden="true">${ticks.map(v=>`<span style="bottom:${v/max*100}%">${v}</span>`).join('')}</div><div>${bars0(vals,max,fmt,thr,labs)}</div></div>`;
@@ -504,7 +511,9 @@ function renderDash(){
   const d=D[range];
   document.querySelectorAll('#range button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.r===range));
   $('artH').textContent=d.art;
-  $('art').innerHTML=range==='day'?`<img class="artimg" src="img/posture-art-today.jpg" width="1600" height="1200" alt="Today's posture art: a dandelion chronocyclegraph, every pose of the day overlaid from one root. The brightest stem stands upright; a fan of fainter stems bends forward into slumps, down to the deepest at a score of 30.">`:`<div class="artgrid">${Array.from({length:range==='week'?7:30},(_,i)=>`<div class="art" style="aspect-ratio:1">${range==='week'?'MTWTFSS'[i]:i+1}</div>`).join('')}</div>`;
+  $('art').innerHTML=range==='day'?`<img class="artimg" src="${WEEK_ART[6]}" width="800" height="600" alt="${ART_ALT("Today's", D.day.pct)}">`
+    :range==='week'?`<div class="artgrid">${DAYS.map((n,i)=>`<figure class="wk"><img src="${WEEK_ART[i]}" width="800" height="600" alt="${ART_ALT(n+"'s", D.week.ph[i])}"><figcaption aria-hidden="true">${n[0]}</figcaption></figure>`).join('')}</div>`
+    :`<div class="artgrid">${Array.from({length:30},(_,i)=>`<div class="art" style="aspect-ratio:1">${i+1}</div>`).join('')}</div>`;
   $('pctN').textContent=d.pct+'%';$('pctSub').textContent=d.ps;$('pctBars').innerHTML=bars(d.ph,100,v=>v+'%',75,[0,75,100],d.px);
   $('brN').textContent=d.rate!=null?d.rate.toFixed(1)+' / hr':d.br.reduce((a,b)=>a+b,0);$('brSub').textContent=d.bs;{const m=Math.max(...d.br,1),st=m<=5?1:m<=10?2:5,top=Math.ceil(m/st)*st;$('brBars').innerHTML=bars(d.br,top,v=>d.rate!=null?v+' breaks per hour':v+(v===1?' break':' breaks'),0,Array.from({length:top/st+1},(_,i)=>i*st),d.bx)}
 }
@@ -537,9 +546,9 @@ $('sSave').addEventListener('click',()=>$('sSaved').textContent='Saved (mock).')
 // Dashboard: social
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const FRIENDS=['Maya','Jordan','Sam'];
-const FEED=[{n:'Maya',when:'Today',pct:84,c:[['Jordan','Love the shape today!']]},{n:'Jordan',when:'Yesterday',pct:77,c:[]},{n:'Sam',when:'2 days ago',pct:91,c:[['Maya','91%, nice work.']]}];
+const FEED=[{n:'Maya',when:'Today',pct:84,img:'maya',c:[['Jordan','Love the shape today!']]},{n:'Jordan',when:'Yesterday',pct:70,img:'jordan',c:[]},{n:'Sam',when:'2 days ago',pct:90,img:'sam',c:[['Maya','90%, nice work.']]}];
 const renderFriends=()=>$('fList').innerHTML=FRIENDS.map(f=>`<li>${esc(f)}</li>`).join('');
-const renderFeed=()=>$('feed').innerHTML=FEED.map((p,i)=>`<article class="card"><div class="row" style="justify-content:space-between"><b>${esc(p.n)}</b><span class="hint">${esc(p.when)}</span></div><div class="art" style="aspect-ratio:4/3;margin:12px 0">${esc(p.n)}'s posture art</div><p style="margin:0 0 8px">${p.pct}% in range</p><ul class="cmts">${p.c.map(([a,t])=>`<li><b>${esc(a)}</b> ${esc(t)}</li>`).join('')}</ul><form class="row" data-i="${i}" style="flex-wrap:nowrap;margin-top:8px"><input type="text" placeholder="Leave a comment" aria-label="Comment on ${esc(p.n)}'s posture art" style="margin:0;flex:1"><button class="btn">Post</button></form></article>`).join('');
+const renderFeed=()=>$('feed').innerHTML=FEED.map((p,i)=>`<article class="card"><div class="row" style="justify-content:space-between"><b>${esc(p.n)}</b><span class="hint">${esc(p.when)}</span></div><img class="artimg" style="margin:12px 0" src="img/posture-art/friend-${p.img}.jpg" width="800" height="600" alt="${ART_ALT(esc(p.n)+"'s", p.pct)}"><p style="margin:0 0 8px">${p.pct}% in range</p><ul class="cmts">${p.c.map(([a,t])=>`<li><b>${esc(a)}</b> ${esc(t)}</li>`).join('')}</ul><form class="row" data-i="${i}" style="flex-wrap:nowrap;margin-top:8px"><input type="text" placeholder="Leave a comment" aria-label="Comment on ${esc(p.n)}'s posture art" style="margin:0;flex:1"><button class="btn">Post</button></form></article>`).join('');
 $('feed').addEventListener('submit',e=>{e.preventDefault();const t=e.target.querySelector('input').value.trim();if(!t)return;FEED[+e.target.dataset.i].c.push(['You',t]);renderFeed()});
 $('fAdd').addEventListener('click',()=>{const v=$('fInput').value.trim();if(!v)return;FRIENDS.push(v+' (invited)');$('fInput').value='';$('fMsg').textContent=`Invite sent to ${v} (mock).`;renderFriends()});
 renderFriends();renderFeed();
